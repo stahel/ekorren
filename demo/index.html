@@ -20,12 +20,12 @@ html,body,canvas{touch-action:none;overscroll-behavior:none;-webkit-user-select:
 function say(t){if(window.dbg)return;bad=true;var l=document.getElementById('load');if(l)l.style.display='none';box.style.whiteSpace='pre-wrap';box.style.maxWidth='90vw';box.textContent=t+'\n\n'+navigator.userAgent}
 function why(e){return e&&(e.message||String(e))||'unknown error'}
 if(!Array.prototype.at)Object.defineProperty(Array.prototype,'at',{configurable:true,writable:true,value:function(i){i=Math.trunc(i)||0;return this[i<0?i+this.length:i]}});
-window.addEventListener('error',function(e){var t=e.target;if(t&&t!==window&&t.tagName){if(t.tagName==='SCRIPT'&&maps)say('Could not load '+(t.src||'the game')+'. Check the connection and reload.');return}
+window.addEventListener('error',function(e){var t=e.target;if(t&&t!==window&&t.tagName){if(t.tagName==='SCRIPT'&&maps)say('Part of the game could not be loaded. Check the connection, or whether a content blocker is in the way, and reload.');return}
 if(maps)say('The game could not start: '+why(e)+(e.filename?'\n'+e.filename.split('/').pop()+':'+e.lineno:''))},true);
 window.addEventListener('unhandledrejection',function(e){say('The game could not start: '+why(e.reason))});
 var gl;try{gl=document.createElement('canvas').getContext('webgl2')}catch(e){}if(!gl)say('This browser cannot show the game: it has no WebGL 2.');
-if(!maps){window.esmsInitOptions={onerror:function(e){say('The game could not start: '+why(e))}};var h=document.createElement('script');h.src='https://cdn.jsdelivr.net/npm/es-module-shims@1.10.1/dist/es-module-shims.js';h.onerror=function(){say('This browser is too old for the game, and the helper for older browsers could not be loaded.')};document.head.appendChild(h)}
+if(!maps){window.esmsInitOptions={onerror:function(e){say('The game could not start: '+why(e))}};var h=document.createElement('script');h.src='vendor/es-module-shims/es-module-shims.js';h.onerror=function(){say('This browser is too old for the game, and the helper for older browsers could not be loaded.')};document.head.appendChild(h)}
 window.loadedAt=Date.now();var iv=setInterval(function(){if(window.dbg||bad)return clearInterval(iv);if(Date.now()-window.loadedAt>45000)say('Loading has stopped. Check the connection and reload.')},3000)})();
 </script>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 <script type="module" src="main.js"></script></html>

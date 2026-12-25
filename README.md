@@ -30,7 +30,7 @@ There is nothing to build. Start a web server in this folder:
 python3 -m http.server 8125 --bind 127.0.0.1
 ```
 
-Then open <http://localhost:8125/>. You need an internet connection, because [three.js](https://threejs.org/) comes from a CDN.
+Then open <http://localhost:8125/>. Everything it needs is included, also [three.js](https://threejs.org/), so it works offline too.
 
 ## What's here
 

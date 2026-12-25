@@ -8,7 +8,7 @@ An animated squirrel that walks, climbs and leaps through the inside of a Christ
 python3 -m http.server 8125 --bind 127.0.0.1
 ```
 
-Then open <http://localhost:8125/demo/index.html>. three.js r170 comes from a CDN, so you need an internet connection.
+Then open <http://localhost:8125/demo/index.html>. three.js r170 is included in `demo/vendor/`, so it works offline too. It isn't loaded from a CDN because some browsers block those: DuckDuckGo's blocklist has this very file on jsDelivr.
 
 You control the squirrel with the keyboard:
 
@@ -90,6 +90,7 @@ The camera stays beside the squirrel and swings round slowly when it turns. It d
 | `demo/glow.js` | The light of the fairy lights on needles and bark, and the halo around each bulb |
 | `demo/coatlight.js` | The light on the squirrel: each of the nearest lamps by itself, and a little colour from the ornaments. How bright the squirrel is gets set at the top |
 | `demo/focus.js` | The lens: the squirrel is in focus, and lights in the soft background turn into glowing discs. How wide and how bright is set at the top. Also draws the glitter along a leap, after the lens so that it stays sharp; its size and brightness are set in `demo/player.js` |
+| `demo/vendor/` | Unchanged copies of the parts of three.js r170 that the game uses, and of es-module-shims 1.10.1 for browsers without import maps, with their licences |
 | `demo/assets/` | Generated tree, room, textures and baked lighting, and packed copies of the squirrel and the cat |
 | `blender/` | Scripts that generate the squirrel |
 | `blender/cat/` | Scripts that generate the cat: `form.py` its shape, `model.py` face and coat, `rig.py` skeleton and clips |
