@@ -1,0 +1,9 @@
+# Intermediate files from build.sh
+/build/
+# Blender backups
+*.blend[0-9]
+__pycache__/
+*.pyc
+.DS_Store
+# Personal Claude Code settings
+.claude/settings.local.json
