@@ -1,6 +1,7 @@
 // The needles: every spray (frond) picks its own level of detail by its distance to the camera, and sprays out of view are
 // left out. They are drawn from near to far, so hidden needles cost little.
 import * as THREE from 'three';
+import {addHubs} from './veil.js';
 const IN = [.45, .90, 1.7], OUT = [.55, 1.1, 2.1], BINS = 64, REACH = 4.5;        // switching distances from inside and outside the tree
 
 // The coarsest sprays have no twigs and few, broad needles. Close by they look like loose shards, so on phones, where sprays get simpler much closer
@@ -27,8 +28,9 @@ function lighter(g) {
   out.setIndex(keep.map(v => at.get(v))); return out;
 }
 
-/** near, far: materials for the two finest and the coarser levels. nearSoft, farSoft: the same for the few sprays that may be in the way of the squirrel, which dissolve (see veil.js) */
-export function createNeedles({fronds, sagS = [], geometry, near, far, nearSoft, farSoft, U, parent, center}) {
+/** near, far: materials for the two finest and the coarser levels. nearSoft, farSoft: the same for the few sprays that may be in the way of the squirrel, which dissolve (see veil.js).
+ *  nearWhole, farWhole: on phones, for the needles of those sprays that are out of the way */
+export function createNeedles({fronds, sagS = [], geometry, near, far, nearSoft, farSoft, nearWhole, farWhole, U, parent, center}) {
   const N = fronds.length, m = new Float32Array(N * 16), pos = new Float32Array(N * 3), ao = new Float32Array(N), on = new Float32Array(N), kind = new Uint8Array(N), count = Array(1 + Math.max(...fronds.map(f => f[0]))).fill(0);          // count: sprays of each shape
   fronds.forEach((f, i) => {
     new THREE.Matrix4().set(f[2], f[3], f[4], f[11], f[5], f[6], f[7], f[12], f[8], f[9], f[10], f[13], 0, 0, 0, 1).toArray(m, i * 16);
@@ -38,8 +40,12 @@ export function createNeedles({fronds, sagS = [], geometry, near, far, nearSoft,
   const shape = (v, l) => l === LIGHTER ? lighter(geometry(v, 2)) : geometry(v, Math.min(l, 3)).clone();
   const mesh = Array.from({length: LEVELS * 2}, (_, h) => [h % LEVELS, h >= LEVELS]).map(([l, soft]) => count.map((n, v) => {
     const g = shape(v, l), attr = () => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); a.setUsage(THREE.DynamicDrawUsage); return a; };
-    g.setAttribute('aAO', attr()); g.setAttribute('aSag', attr());
+    g.setAttribute('aAO', attr()); g.setAttribute('aSag', attr()); if (soft && nearWhole) addHubs(g);
     const im = new THREE.InstancedMesh(g, soft ? l < 2 ? nearSoft : farSoft : l < 2 ? near : far, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.receiveShadow = true; im.count = 0; im.renderOrder = 1 + l; parent.add(im); return im;
+  }));
+  if (nearWhole) mesh.slice(LEVELS).forEach((L, l) => L.forEach(im => {              // the same sprays once more, sharing everything but the material
+    const w = new THREE.InstancedMesh(im.geometry, l < 2 ? nearWhole : farWhole, 0); w.instanceMatrix = im.instanceMatrix; w.frustumCulled = false; w.receiveShadow = true; w.renderOrder = 1 + l;
+    Object.defineProperty(w, 'count', {get: () => im.count, set() {}}); Object.defineProperty(w, 'visible', {get: () => im.visible, set() {}}); parent.add(w);
   }));
   // Bound each spray about the same centre used for LOD. Include every detail level.
   const extent = count.map((_, v) => {

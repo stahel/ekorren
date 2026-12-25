@@ -40,6 +40,8 @@ export function createSag({play, center}) {
       }
       for (const k in L) { const q = L[k]; if (q !== l && Math.abs(q.y) < 2e-4 && Math.abs(q.v) < 2e-3) q.y = q.v = 0; bend(q); }
     },
+    /** How far the lowest-hanging part of any limb is from where it hangs at rest */
+    lowest() { let y = 0; for (const k in L) { const l = L[k]; y = Math.max(y, Math.abs(l.y) * Math.max(1, shape(l.len * 1.15, l.s))); } return y; },
     /** A light push from below at the tip of limb k */
     nudge(k, v) { L[k].v += v; },
     /** Straighten everything; with k and s, start with the squirrel already resting there */

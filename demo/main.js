@@ -15,7 +15,7 @@ import {createNeedles,needleLights,NEEDLE_FRAG,NEEDLE_COLOR,NEEDLE_ROUGH,NEEDLE_
 import {openness} from './shade.js';
 import {createShadow} from './shadow.js';
 import {createGlow,GLOW,GLOW_SIDE,WAVE,HUE,HUES,createHalos} from './glow.js';
-import {createGlass,createGhosts,VEIL,VEIL_WOOD,VEIL_TWIG} from './veil.js';
+import {createGlass,createGhosts,VEIL,VEIL_WOOD,VEIL_TWIG,HUB,hubSet,cubeOf,splitNear} from './veil.js';
 import {ScenePass,FocusPass,GlitterPass} from './focus.js';
 import {createTreeMirror,TREE_VERT,TREE_SET,TREE_FRAG,TREE_LIGHT} from './mirror.js';
 import {createCoatLight,COAT_VERT,COAT_SET,COAT_FRAG,COAT_LIGHT} from './coatlight.js';
@@ -57,10 +57,11 @@ const TC=V(...tree.center), VB={min:V(TC.x-1.95,0,TC.z-1.95),size:V(3.9,4.4,3.9)
 {const d=openness(tree.fronds,VB.min,VB.size,VN).map(v=>v*255), t=new THREE.Data3DTexture(new Uint8Array(d),...VN);t.format=THREE.RedFormat;t.minFilter=t.magFilter=THREE.LinearFilter;t.unpackAlignment=1;t.needsUpdate=true;U.vol={value:t};U.vmin={value:VB.min};U.vsize={value:VB.size};const [g,h]=createGlow(tree.bulbs,tree.hue,VB.min,VB.size,quality.lite?.048:.0325);U.glowVol={value:g};U.tintVol={value:h}}
 // the ceiling light, for the tree and the squirrel (the room itself is baked)
 const key=new THREE.SpotLight(0xffd6ae,28,9,.62,.6,2); key.position.set(-1.1,3.35,1.5); key.target.position.set(1.5,1.5,-1.4); key.castShadow=true; key.shadow.mapSize.set(quality.shadow,quality.shadow); key.shadow.camera.near=.6; key.shadow.camera.far=7; key.shadow.bias=-.0006; key.shadow.normalBias=.012; key.shadow.radius=5; S.add(key,key.target); const fast=createShadow(key);
-const GLSL=`\n#define DEEP .18\nuniform vec4 occ[${OCC}],catOcc[${CAT_OCC}];uniform float fire;uniform highp sampler3D vol;uniform vec3 vmin,vsize;varying vec3 vWP;
+const OCCS=`uniform vec4 occ[${OCC}],catOcc[${CAT_OCC}];
 float catShade(vec3 p,vec3 n){float a=1.;vec3 c=catOcc[0].xyz-p;if(dot(c,c)>1.2)return 1.;for(int i=0;i<${CAT_OCC};i++){vec3 d=catOcc[i].xyz-p;float r=catOcc[i].w,l2=dot(d,d)+1e-5;float l=sqrt(l2);a*=1.-min(.86,1.7*clamp(dot(n,d)/l,0.,1.)*min(1.,r*r/l2));}return a;}
 float sqOcc(vec3 p,vec3 n){float a=catShade(p,n);vec3 c=occ[1].xyz-p;if(dot(c,c)>.36)return a;for(int i=0;i<${OCC};i++){vec3 d=occ[i].xyz-p;float r=occ[i].w,l2=dot(d,d)+1e-5;if(l2<r*r*90.){float l=sqrt(l2);float o=clamp(dot(n,d)/l,0.,1.)*min(1.,r*r/l2);a*=1.-.85*o;}}return a;}
-${GLOW}float openTo(vec3 p){vec3 q=(p-vmin)/vsize;if(any(lessThan(q,vec3(0)))||any(greaterThan(q,vec3(1))))return 1.;return mix(DEEP,1.,smoothstep(.04,.50,texture(vol,q).r));}
+`, GLSL=`\n#define DEEP .18\nuniform float fire;uniform highp sampler3D vol;uniform vec3 vmin,vsize;varying vec3 vWP;
+${OCCS}${GLOW}float openTo(vec3 p){vec3 q=(p-vmin)/vsize;if(any(lessThan(q,vec3(0)))||any(greaterThan(q,vec3(1))))return 1.;return mix(DEEP,1.,smoothstep(.04,.50,texture(vol,q).r));}
 `;
 // needles are matte: a flat sheen from the ambient light stands in for the costly blurred reflection
 const MATTE=THREE.ShaderChunk.lights_fragment_maps.replace(/radiance \+= getIBLRadiance\([^;]*;/,'radiance += iblIrradiance * RECIPROCAL_PI;');
@@ -77,21 +78,21 @@ vec3 landGlow(vec3 p,vec3 n,float wrap){wrap=max(wrap,landWrap);float g=landOne(
 // kind: 'baked' = lightmap only (env used for reflections); 'live' = env + key light; both get squirrel occlusion / bulb glow
 function patch(m,kind,o={}){
   m.onBeforeCompile=s=>{Object.assign(s.uniforms,{occ:U.occ,fire:U.fire,vol:U.vol,glowVol:U.glowVol,tintVol:U.tintVol,wave:U.wave,starAt:U.starAt,vmin:U.vmin,vsize:U.vsize,foldA:U.foldA,foldB:U.foldB,foldK:U.foldK,foldW:U.foldW,catOcc:U.catOcc,landAt:U.spot,landOther:U.others,landOthers:U.othersN,landWrap:U.around},o.sag?sag.U:{},o.mirror?refl.U:{},o.mirror?mirror.U:{},o.coat?coat.U:{},o.tinsel?{time:U.time}:{});
-    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWP;'+(o.frond?'attribute float aAO;varying float vAO;':'')+(o.near?NEEDLE_FRAG:'')+(o.sag?'\n#define SAGS\n'+SAG_HEAD:'')+(o.fold?FOLD:'')+(o.mirror?REFL_VERT+TREE_VERT:'')+(o.tinsel?TIN_VERT:'')+(o.coat?COAT_VERT:''))
+    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWP;'+(o.frond?'attribute float aAO;varying float vAO;':'')+(o.near?NEEDLE_FRAG:'')+(o.hub?OCCS+'varying float vOcc;\n'+HUB:'')+(o.sag?'\n#define SAGS\n'+SAG_HEAD:'')+(o.fold?FOLD:'')+(o.mirror?REFL_VERT+TREE_VERT:'')+(o.tinsel?TIN_VERT:'')+(o.coat?COAT_VERT:''))
      .replace('#include <begin_vertex>','#include <begin_vertex>'+(o.sag?sagSet:'')+(o.fold?`\n#ifdef USE_INSTANCING\ntransformed*=foldScale(${o.fold});\n#endif`:'')+(o.sag?sagMove(o.sag==='hang'):'')).replace('#include <project_vertex>',`#include <project_vertex>
       vec4 wp_=vec4(transformed,1.);
       #ifdef USE_INSTANCING
       wp_=instanceMatrix*wp_;
       #endif
-      vWP=(modelMatrix*wp_).xyz;${o.frond?'vAO=aAO;':''}${o.near?'vNd=uv;vTone=.84+.32*fract(sin(dot(instanceMatrix[3].xyz,vec3(12.99,78.23,37.7)))*43758.5);':''}${o.mirror?REFL_SET+TREE_SET:''}${o.tinsel?TIN_SET:''}${o.coat?COAT_SET:''}`);
+      vWP=(modelMatrix*wp_).xyz;${o.frond?'vAO=aAO;':''}${o.hub?hubSet(o.hub)+'vOcc=gl_Position.x==2.&&gl_Position.w==1.?1.:sqOcc(vWP,vec3(0.,1.,0.));':''}${o.near?'vNd=uv;vTone=.84+.32*fract(sin(dot(instanceMatrix[3].xyz,vec3(12.99,78.23,37.7)))*43758.5);':''}${o.mirror?REFL_SET+TREE_SET:''}${o.tinsel?TIN_SET:''}${o.coat?COAT_SET:''}`);
     if(kind==='live')fast(s);
-    let f=s.fragmentShader.replace('#include <common>','#include <common>\n'+GLSL+(kind==='live'?SPOT:'')+(o.frond?'varying float vAO;':'')+(o.near?NEEDLE_FRAG:'')+(o.mirror?REFL_FRAG+TREE_FRAG:'')+(o.tinsel?TIN_FRAG:'')+(o.coat?COAT_FRAG:''));
+    let f=s.fragmentShader.replace('#include <common>','#include <common>\n'+GLSL+(kind==='live'?SPOT:'')+(o.frond?'varying float vAO;':'')+(o.hub?'varying float vOcc;':'')+(o.near?NEEDLE_FRAG:'')+(o.mirror?REFL_FRAG+TREE_FRAG:'')+(o.tinsel?TIN_FRAG:'')+(o.coat?COAT_FRAG:''));
     const N='inverseTransformDirection(normal,viewMatrix)';
     if(kind==='baked') f=f.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
       {float so=sqOcc(vWP,${N});reflectedLight.directDiffuse=vec3(0.);reflectedLight.directSpecular=vec3(0.);reflectedLight.indirectDiffuse*=so;reflectedLight.indirectSpecular*=so*${(o.spec??.8).toFixed(2)};}`)
       .replace('#include <lights_fragment_maps>',THREE.ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );',''));
     else f=f.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
-      {vec4 gl=${o.coat?'starOn':'glowAt'}(vWP);float b=gl.w,ao=mix(1.,openTo(vWP),${(o.deep??1).toFixed(2)});${o.frond?'ao*=.55+.45*vAO;reflectedLight.indirectDiffuse*=sqOcc(vWP,vec3(0.,1.,0.));reflectedLight.indirectSpecular*=.55;':''}
+      {vec4 gl=${o.coat?'starOn':'glowAt'}(vWP);float b=gl.w,ao=mix(1.,openTo(vWP),${(o.deep??1).toFixed(2)});${o.frond?`ao*=.55+.45*vAO;reflectedLight.indirectDiffuse*=${o.hub?'vOcc':'sqOcc(vWP,vec3(0.,1.,0.))'};reflectedLight.indirectSpecular*=.55;`:''}
       reflectedLight.indirectDiffuse*=ao;reflectedLight.indirectSpecular*=.3+.7*ao;reflectedLight.directDiffuse*=${o.frond?'.21+.45*ao':'.35+.65*ao'};reflectedLight.directSpecular*=.35+.65*ao;${o.coat?COAT_LIGHT:''}vec3 wn=${N},glowC=vec3(1.),glowT=${o.coat?'glowTint(b)':'glowHue(vWP,b)'};${o.near?NEEDLE_GLOW:GLOW_SIDE}
       reflectedLight.indirectDiffuse+=(diffuseColor.rgb+${o.frond?'vec3(.070,.031,.005)*min(b*1.5,1.)':'.012'})*glowT*b*glowC*${(o.glow??1.6).toFixed(2)};
       reflectedLight.indirectDiffuse+=diffuseColor.rgb*landGlow(vWP,wn,${o.frond?'.45':'.12'})*${o.frond?'7.0':'19.0'};
@@ -102,7 +103,7 @@ function patch(m,kind,o={}){
     if(o.mirror)f=f.replace('#include <opaque_fragment>',TREE_LIGHT+REFL_LIGHT);
     if(o.veil)f=f.replace('#include <common>','#include <common>\n'+VEIL).replace('#include <map_fragment>',`diffuseColor.a*=veiled(veil(vWP,${o.veil}));\n#include <map_fragment>`);
     s.fragmentShader=f};
-  if(o.veil)m.alphaToCoverage=true; m.customProgramCacheKey=()=>kind+JSON.stringify(o); return m}
+  if(o.veil)m.alphaToCoverage=true; if(o.hub&&!o.veil)m.defines={...m.defines,WHOLE:''}; m.customProgramCacheKey=()=>kind+JSON.stringify(o); return m}
 let mirror, refl, coat;                                 // what the ornaments reflect: the tree, and the squirrel. Set up once the squirrel is there
 // ---------------- room ----------------
 // the view outside: a picture 14 m beyond the window, found by following the line of sight, so it shifts as the camera moves. Snow falls at five distances
@@ -125,15 +126,16 @@ room.traverse(o=>{if(!o.isMesh)return; o.renderOrder=1000; const d=mats[o.materi
   if(d.weave){const[n,times,k]=d.weave,w=TL.load(A+'tex/'+n+'_c.webp',t=>quality.shrink(t));w.wrapS=w.wrapT=THREE.RepeatWrapping;w.repeat.setScalar(times);w.anisotropy=aniso;m.aoMap=w;m.aoMapIntensity=k}      // threads, as small shadows from another picture
   o.material=patch(m,'baked',{spec:o.material.name==='floor'?.75:.7}); o.name=o.material.name||o.name});
 // ---------------- tree ----------------
-let slabs;                                              // tells which part of the wood and the wires is in view
+let slabs,wood;                                          // tells which part of the wood and the wires is in view
 const TG={}; treeG.scene.traverse(o=>{if(o.isMesh)TG[o.name]=o}); const treeGrp=new THREE.Group(); S.add(treeGrp);
-{const m=patch(new THREE.MeshStandardMaterial({map:T('bark_c',1),normalMap:T('bark_n'),roughness:.95,vertexColors:true,color:0xffffff}),'live',{sag:1,glow:5,veil:VEIL_WOOD}); const w=new THREE.Mesh(TG.treeWood.geometry,m);
+{const bark=o=>patch(new THREE.MeshStandardMaterial({map:T('bark_c',1),normalMap:T('bark_n'),roughness:.95,vertexColors:true,color:0xffffff}),'live',{sag:1,glow:5,...o}), w=new THREE.Mesh(TG.treeWood.geometry,bark({veil:VEIL_WOOD}));
  for(const g of [w.geometry,TG.wires.geometry,TG.cords.geometry]){const t=g.attributes.uv1,a=new Float32Array(t.count); for(let i=0;i<t.count;i++)a[i]=t.getX(i); g.setAttribute('aSag',new THREE.BufferAttribute(a,1)); g.deleteAttribute('uv1')}
  treeGrp.add(new THREE.Mesh(TG.wires.geometry,patch(new THREE.MeshStandardMaterial({color:0x16301c,roughness:.45}),'live',{sag:1,glow:.8,veil:VEIL_TWIG}))); treeGrp.add(new THREE.Mesh(TG.cords.geometry,patch(new THREE.MeshStandardMaterial({color:0xe2b45c,metalness:.6,roughness:.42}),'live',{sag:1,glow:1.6,veil:VEIL_TWIG})));      // the loops the ornaments hang from
- w.customDepthMaterial=sagDepth(sag.U); w.castShadow=w.receiveShadow=true; treeGrp.add(w); slabs=createSlabs(treeGrp.children.filter(o=>o.isMesh),.3)}
+ w.customDepthMaterial=sagDepth(sag.U); w.castShadow=w.receiveShadow=true; treeGrp.add(w); slabs=createSlabs(treeGrp.children.filter(o=>o.isMesh),.3,quality.lite&&cubeOf); wood=()=>quality.lite?splitNear(w,bark(),U,sag.lowest):()=>{}}
 const FROND={frond:1,sag:1,glow:5.6}, needleMat=o=>patch(new THREE.MeshStandardMaterial({color:new THREE.Color(.84,.78,.98),vertexColors:true,roughness:.52,side:THREE.DoubleSide}),'live',{...FROND,...o});
 const tags=L=>new THREE.InstancedBufferAttribute(new Float32Array(L.map(t=>t??0)),1);   // which limb each instance hangs on
-const needles=createNeedles({fronds:tree.fronds,sagS:sag.U.sagS.value,geometry:(v,l)=>TG[`frond${v}_${l}`].geometry,near:needleMat({near:1}),far:needleMat(),nearSoft:needleMat({near:1,veil:VEIL_TWIG}),farSoft:needleMat({veil:VEIL_TWIG}),U,parent:treeGrp,center:TC});
+const HUBS=quality.lite?{hub:VEIL_TWIG}:{};              // phones sort the needles in the way first: see veil.js
+const needles=createNeedles({fronds:tree.fronds,sagS:sag.U.sagS.value,geometry:(v,l)=>TG[`frond${v}_${l}`].geometry,near:needleMat({near:1}),far:needleMat(),nearSoft:needleMat({near:1,veil:VEIL_TWIG,...HUBS}),farSoft:needleMat({veil:VEIL_TWIG,...HUBS}),...(quality.lite?{nearWhole:needleMat({near:1,...HUBS}),farWhole:needleMat(HUBS)}:{}),U,parent:treeGrp,center:TC});
 // tree self-shadowing comes from an invisible, light-weight caster (every 3rd frond, fewer on phones)
 for(let v=0;TG[`frond${v}_3`];v++){const L=tree.fronds.filter((f,i)=>f[0]===v&&i%quality.casters===0),im=new THREE.InstancedMesh(TG[`frond${v}_3`].geometry.clone().setAttribute('aSag',tags(L.map(f=>f[14]))),new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:THREE.DoubleSide}),L.length),m=new THREE.Matrix4(); L.forEach((f,i)=>im.setMatrixAt(i,m.set(f[2],f[3],f[4],f[11],f[5],f[6],f[7],f[12],f[8],f[9],f[10],f[13],0,0,0,1))); im.customDepthMaterial=sagDepth(sag.U); im.castShadow=true; im.frustumCulled=false; im.renderOrder=-1; im.count=0; im.onBeforeShadow=()=>{im.count=L.length}; im.onAfterShadow=()=>{im.count=0}; treeGrp.add(im)}   // drawn in the shadow pass only
 const glassy=[], ORN={red:[0xc01018,.11,.94],gold:[0xf4be58,.09,1],blue:[0x1c4ed0,.11,.94],green:[0x1d6248,.11,.94],wood:[0xb48c60,.75,0],champ:[0xe6cfae,.20,1]};
@@ -148,7 +150,7 @@ const hot=sagging(new THREE.MeshBasicMaterial({color:0xffffff}),sag.U,true); hot
   vec3 lampC=hueOf(vHue),glassC=vHue<.5?mix(vec3(.80,.26,.05),vec3(1.25,.55,.15),bn):lampC*mix(.22,.50,bn),hotC=vHue<.5?vec3(7.,3.9,1.5):lampC*.7;outgoingLight=glassC+hotC*core*waveAt(vBw.y);outgoingLight+=(vHue<.5?vec3(.5):vec3(.12))*pow(1.-bn,4.);\n#include <opaque_fragment>`)}; hot.customProgramCacheKey=()=>'fairy'}
 const SOCK=.022, GLASS=.0092; let cullBulbs; /* length of a socket, and how far up the glass its middle is */ {const on=()=>tags(tree.bulbs.map(b=>b[3])),n=tree.bulbs.length,bulb=new THREE.InstancedMesh(TG.bulb__body.geometry.clone().setAttribute('aSag',on()).setAttribute('aHue',tags(tree.hue)),hot,n),sock=new THREE.InstancedMesh(TG.socket__body.geometry.clone().setAttribute('aSag',on()),patch(new THREE.MeshStandardMaterial({color:0x1d4a2a,roughness:.38}),'live',{sag:'hang',glow:1.2,veil:VEIL_TWIG}),n);
  const M=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),one=V(1,1,1),mid=[]; tree.bulbs.forEach((b,i)=>{const h=k=>{const x=Math.sin(i*k)*43758.5;return x-Math.floor(x)}; q.setFromEuler(e.set((h(12.9)-.5)*.9,h(3.7)*6.28,(h(78.2)-.5)*.9)); const p=V(0,SOCK,0).applyQuaternion(q); M.compose(p.add(V(b[0],b[1]-SOCK,b[2])),q,one); bulb.setMatrixAt(i,M); sock.setMatrixAt(i,M); mid.push([...V(0,GLASS,0).applyMatrix4(M).toArray(),b[3]])}); sock.receiveShadow=true; treeGrp.add(bulb,sock,createHalos(mid,tree.hue,U,sag.U)); cullBulbs=createCull([bulb,sock],.3)}
-const ghosts=createGhosts(treeGrp,U);
+const ghosts=createGhosts(treeGrp,U); wood=wood();           // after the ghosts, which look for what dissolves
 const tinsel=createTinsel(tree.tinsel,patch(new THREE.MeshStandardMaterial({color:0xdfe4ea,metalness:1,roughness:.24,side:THREE.DoubleSide}),'live',{tinsel:1,sag:1,glow:.35,fold:'vec3(-.035,0.,0.),vec3(.035,0.,0.),.06,.13'}),treeGrp);
 // ---------------- lights for the tree + squirrel (the room itself is baked) ----------------
 const rim=new THREE.DirectionalLight(0x86aaff,.30); rim.position.set(1.5,3,-5); S.add(rim);
@@ -212,7 +214,7 @@ let fc=0; R.shadowMap.autoUpdate=false; function step(dt){R.shadowMap.needsUpdat
   free=grab?0:free+(free<HOLD&&!player.st.v&&!player.st.w&&!player.st.move?0:dt); if(free>HOLD){cam.position.lerp(wp,free>HOLD+5?1:1-Math.exp(-dt*(free-HOLD)*1.2)); const d=cam.position.distanceTo(wg);if(free<HOLD+5&&d<.45)cam.position.sub(wg).setLength(.45).add(wg)}
  orb.update(); cam.position.x=THREE.MathUtils.clamp(cam.position.x,BX[0],BX[1]);cam.position.y=THREE.MathUtils.clamp(cam.position.y,BX[2],BX[3]);cam.position.z=THREE.MathUtils.clamp(cam.position.z,BX[4],BX[5]); lookout.update(dt);
  fill.position.copy(cam.position).sub(sq.position).setLength(.32).add(sq.position); fill.position.y+=.06;
- U.foldA.value.copy(cam.position); U.foldB.value.copy(sq.position).y+=.09; glass.update(dt); ghosts(); coat.update(tmp.copy(sq.position).setY(sq.position.y+.07)); fur.lod(cam,quality.fur,furHeight); needles.update(cam,quality.detail,quality.twigs); cullBulbs(cam); cullOrn(cam); slabs(cam); focus.on(sq.position,dt,cat.up||cat.job&&player.st.move?.wide?cat.group.position:null,reaching); tinsel.update(cam,quality.tinsel??quality.detail); refl.update(dt,cam);
+ U.foldA.value.copy(cam.position); U.foldB.value.copy(sq.position).y+=.09; glass.update(dt); ghosts(); wood(); coat.update(tmp.copy(sq.position).setY(sq.position.y+.07)); fur.lod(cam,quality.fur,furHeight); needles.update(cam,quality.detail,quality.twigs); cullBulbs(cam); cullOrn(cam); slabs(cam); focus.on(sq.position,dt,cat.up||cat.job&&player.st.move?.wide?cat.group.position:null,reaching); tinsel.update(cam,quality.tinsel??quality.detail); refl.update(dt,cam);
  touch.update(); telling=Math.max(0,telling-dt); const h=telling&&!player.st.fin&&player.st.slip<.15?GOAL:touch.on?touch.tip:player.hint(false); if(hint.textContent!==h)hint.textContent=h;
  comp.render(dt)}
 R.info.autoReset=false; const clk=new THREE.Clock();let paused=false,frames=0,acc=0,fps=0;

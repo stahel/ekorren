@@ -173,14 +173,15 @@ export function createOrnamentCull(list, margin) {
 }
 
 /** For the wood and the wires, which are large single meshes: draws only the part between the lowest and the highest spot in view. The triangles are sorted by
- *  height once, so nothing has to be sent to the graphics card. The shadow map still gets everything. margin: how far limbs may sag (metres) */
-export function createSlabs(meshes, margin, step = .1) {
+ *  height once, so nothing has to be sent to the graphics card. The shadow map still gets everything. margin: how far limbs may sag (metres). sort: gives a number for a place, to put triangles with the same number together within each height */
+export function createSlabs(meshes, margin, sort, step = .1) {
   const a = new THREE.Vector3(), fr = new THREE.Frustum(), pv = new THREE.Matrix4(), last = new THREE.Matrix4(), box = new THREE.Box3();
   const sets = meshes.map(mesh => {
     const g = mesh.geometry, P = g.attributes.position, I = g.index.array, n = I.length / 3, slab = new Int32Array(n), low = new Float32Array(n); g.computeBoundingBox(); const base = g.boundingBox.min.y, slabs = [];
     for (let i = 0; i < n; i++) { low[i] = Math.min(P.getY(I[i * 3]), P.getY(I[i * 3 + 1]), P.getY(I[i * 3 + 2])); slab[i] = Math.floor((low[i] - base) / step); }
     const out = new I.constructor(I.length); let at = 0;                           // within a slab the order stays, which the card's cache likes
     const by = []; for (let i = 0; i < n; i++) (by[slab[i]] ??= []).push(i);
+    if (sort) { const mid = (i, k) => (P.getComponent(I[i * 3], k) + P.getComponent(I[i * 3 + 1], k) + P.getComponent(I[i * 3 + 2], k)) / 3, key = Float64Array.from({length: n}, (_, i) => sort(mid(i, 0), mid(i, 1), mid(i, 2))); by.forEach(list => list.sort((i, j) => key[i] - key[j])); }
     by.forEach(list => { const b = new THREE.Box3(), start = at; for (const i of list) for (let k = 0; k < 3; k++) { const v = I[i * 3 + k]; out[at++] = v; b.expandByPoint(a.fromBufferAttribute(P, v)); } b.min.y -= margin; b.max.y += margin; slabs.push({b, start, end: at}); });
     g.setIndex(new THREE.BufferAttribute(out, 1));
     const s = {mesh, g, slabs, start: 0, count: Infinity}; mesh.onBeforeShadow = () => g.setDrawRange(0, Infinity); mesh.onAfterShadow = () => g.setDrawRange(s.start, s.count); return s;

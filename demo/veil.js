@@ -20,6 +20,35 @@ return clamp(k+(n-.5)*.24,.26,1.);}
 /** The four numbers for veil(): how far along the way it reaches, the radius at the camera and at the squirrel, and the soft edge. Wood stops short of the limb the squirrel stands on */
 export const VEIL_WOOD = '.80,.050,.066,.045', VEIL_TWIG = '.88,.055,.115,.060';
 
+/** Phones sort the needles of a spray in the way before they are drawn, since dissolving is slow there: 'whole' draws the ones that are out of the way, like any
+ *  other needle, and 'edge' (and its ghost) only the ones the soft edge goes through. What has dissolved altogether is left out. aHub: the middle of a needle
+ *  and how far it reaches. The numbers are where veiled() changes over */
+export const HUB = `attribute vec4 aHub;uniform vec3 foldA,foldB;uniform float foldK,foldW;
+bool hubIn(vec3 p,float R,float end,float r0,float r1,float soft){float w=1.+.6*foldW;vec3 d=foldB-foldA;float t=clamp(dot(p-foldA,d)/dot(d,d),0.,mix(end,.97,foldW)),r=mix(r0,r1,t)*w,l=length(foldA+d*t-p);
+float lo=mix(1.,smoothstep(r,r+soft*w,l-R),foldK),hi=mix(1.,smoothstep(r,r+soft*w,l+R),foldK);
+#ifdef WHOLE
+return lo>.995;
+#elif defined(GHOST)
+return lo<=.93&&hi>=.19;
+#else
+return lo<=.995&&hi>=.51;
+#endif
+}
+`;
+/** The answer has to be the same at every corner of a triangle, so it only looks at the hub, also for how far the limb sags */
+export const hubSet = veil => `{mat4 hm=modelMatrix*instanceMatrix;vec3 hp=(hm*vec4(aHub.xyz,1.)).xyz;hp.y+=sagAt((instanceMatrix*vec4(aHub.xyz,1.)).xyz);
+if(!hubIn(hp,aHub.w*1.1*max(length(hm[0].xyz),max(length(hm[1].xyz),length(hm[2].xyz)))+.004,${veil}))gl_Position=vec4(2.,2.,2.,1.);}`;
+/** Finds aHub for a spray: corners that share a triangle belong together, so a triangle is never split */
+export function addHubs(g) {
+  const P = g.attributes.position, I = g.index.array, up = Int32Array.from({length: P.count}, (_, i) => i), top = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (let i = 0; i < I.length; i += 3) { up[top(I[i + 1])] = top(I[i]); up[top(I[i + 2])] = top(I[i]); }
+  const box = new Map(), v = new THREE.Vector3(), c = new THREE.Vector3(), out = new Float32Array(P.count * 4), far = new Map();
+  for (let i = 0; i < P.count; i++) { const k = top(i); if (!box.has(k)) box.set(k, new THREE.Box3()); box.get(k).expandByPoint(v.fromBufferAttribute(P, i)); }
+  for (let i = 0; i < P.count; i++) { const k = top(i); far.set(k, Math.max(far.get(k) ?? 0, v.fromBufferAttribute(P, i).distanceTo(box.get(k).getCenter(c)))); }
+  for (let i = 0; i < P.count; i++) { const k = top(i); box.get(k).getCenter(c).toArray(out, i * 4); out[i * 4 + 3] = far.get(k); }
+  g.setAttribute('aHub', new THREE.BufferAttribute(out, 4));
+}
+
 /** What has mostly dissolved is drawn apart, after everything solid and without leaving its distance behind. Otherwise the lens (focus.js) would take the room
  *  seen through a faded branch to be as near as the branch, and keep it sharp */
 export function createGhosts(root, U) {
@@ -49,6 +78,40 @@ function nearby(source) {
     if (n > index.count) room(Math.min(I.length, n * 2)); geometry.setDrawRange(0, n); n = 0; list.forEach(({tri}, i) => { if (on[i]) { index.array.set(tri, n); n += tri.length; } });
     index.clearUpdateRanges(); index.addUpdateRange(0, n); index.needsUpdate = true;
   }};
+}
+
+/** For phones, where dissolving is slow: only the pieces of a mesh around the way to the squirrel are drawn with its own material, which dissolves, and the rest with
+ *  solid. Every piece is always in one of the two, so nothing goes missing and the shadow stays whole. lowest(): how far the limbs hang down at most (metres).
+ *  Its triangles should be sorted by cubeOf, or the changes come in many small bits. Returns a function to call for every picture */
+export const cubeOf = (x, y, z) => (Math.floor(x / CUBE) + 512) * 1048576 + (Math.floor(y / CUBE) + 512) * 1024 + Math.floor(z / CUBE) + 512;
+export function splitNear(mesh, solid, U, lowest) {
+  const [END, R0, R1, SOFT] = VEIL_WOOD.split(',').map(Number), KEEP = .10;       // KEEP: a piece goes back a little further out than where it came, so that they don't move to and fro
+  const source = mesh.geometry, P = source.attributes.position, S = source.index, I = S.array, cubes = new Map(), v = new THREE.Vector3(), d = new THREE.Vector3();
+  for (let i = 0; i < I.length; i += 3) {
+    const m = [0, 1, 2].map(k => (P.getComponent(I[i], k) + P.getComponent(I[i + 1], k) + P.getComponent(I[i + 2], k)) / 3), key = cubeOf(...m); let q = cubes.get(key);
+    if (!q) cubes.set(key, q = {at: new THREE.Vector3(...m.map(x => (Math.floor(x / CUBE) + .5) * CUBE)), far: 0, runs: [], tri: [], on: false});
+    const last = q.runs.at(-1); if (last && last[0] + last[1] === i) last[1] += 3; else q.runs.push([i, 3]);
+    for (let k = 0; k < 3; k++) { q.tri.push(I[i + k]); q.far = Math.max(q.far, v.fromBufferAttribute(P, I[i + k]).distanceTo(q.at)); }
+  }
+  const list = [...cubes.values()], geometry = new THREE.BufferGeometry(); for (const k in source.attributes) geometry.setAttribute(k, source.attributes[k]);
+  geometry.boundingSphere = source.boundingSphere ?? (source.computeBoundingSphere(), source.boundingSphere); let index; const room = n => { index = new THREE.BufferAttribute(new I.constructor(n), 1); index.setUsage(THREE.DynamicDrawUsage); geometry.setIndex(index); }; room(49152); geometry.setDrawRange(0, 0);
+  S.setUsage(THREE.DynamicDrawUsage);
+  const near = new THREE.Mesh(geometry, mesh.material); near.castShadow = mesh.castShadow; near.receiveShadow = mesh.receiveShadow; near.customDepthMaterial = mesh.customDepthMaterial; near.renderOrder = mesh.renderOrder; mesh.material = solid; mesh.parent.add(near);
+  return () => {
+    if (U.foldK.value <= 0) return;                                             // nothing dissolves: they can stay as they are
+    const w = U.foldW.value, end = lerp(END, .97, w), wide = (Math.max(R0, R1) + SOFT) * (1 + .6 * w) + lowest() + .01, a = U.foldA.value; d.subVectors(U.foldB.value, a); const l = d.lengthSq() + 1e-9; let n = 0, changed = false;
+    for (const q of list) {
+      const t = clamp(v.subVectors(q.at, a).dot(d) / l, 0, end), on = v.addScaledVector(d, -t).length() < wide + q.far + (q.on ? KEEP : 0);
+      if (on !== q.on) {
+        q.on = on; changed = true; let j = 0;                                   // what is drawn by the other mesh shrinks to nothing here
+        for (const [start, count] of q.runs) { for (let k = 0; k < count; k++) I[start + k] = on ? q.tri[0] : q.tri[j + k]; j += count; S.addUpdateRange(start, count); }
+      }
+      if (on) n += q.tri.length;
+    }
+    if (!changed) return;
+    S.needsUpdate = true; if (n > index.count) room(Math.min(I.length, n * 2)); geometry.setDrawRange(0, n); n = 0; for (const q of list) if (q.on) { index.array.set(q.tri, n); n += q.tri.length; }
+    index.clearUpdateRanges(); index.addUpdateRange(0, n); index.needsUpdate = true;
+  };
 }
 
 /** Ornaments: list = [{mesh, items: numbers of the ornaments in it}]. where(i, v) gives the middle of ornament i */

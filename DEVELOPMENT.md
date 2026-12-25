@@ -83,7 +83,7 @@ The camera stays beside the squirrel and swings round slowly when it turns. It d
 | `demo/finale.js` | The ending as a film: when the squirrel, the camera and the wave of light do what, and how far the squirrel turns its head |
 | `demo/lookout.js` | Looking around after the ending, in the room and round the squirrel. Where the camera stands, and how far it turns and zooms, is set at the top |
 | `demo/win.js` | The star and how it lights up, the gold dust and the greeting |
-| `demo/veil.js` | Fades whatever is between the camera and the squirrel, without the lens mistaking what is behind for something near |
+| `demo/veil.js` | Fades whatever is between the camera and the squirrel, without the lens mistaking what is behind for something near. Dissolving is slow on phones, so there only the needles on the soft edge and the pieces of wood near the opening are drawn that way |
 | `demo/shade.js` | How deep inside the tree each spot is, for the shade towards the trunk |
 | `demo/shadow.js` | The soft shadow of the ceiling light, blended by the graphics card itself. It gives the same edge as three.js does, with 4 reads instead of 16 |
 | `demo/hair.js` | Grows the squirrel's and the cat's hairs, one by one, when the game starts |
