@@ -21,7 +21,7 @@ export function createTouch({player, cam, orbit, canvas, body, now}) {
   function start() {
     api.on = true; orbit.minDistance = CLOSE; document.body.classList.add('touch');
     const add = (id, html = '') => { const d = document.createElement('div'); d.id = id; d.innerHTML = html; d.setAttribute('aria-hidden', 'true'); document.body.append(d); return d; };
-    const ring = add('ring', '<i></i>'), knob = ring.firstChild;
+    const ring = add('ring');
     const v = new THREE.Vector3(), w = new THREE.Vector3(), f = {p: new THREE.Vector3(), n: new THREE.Vector3(), t: new THREE.Vector3()}, mid = new THREE.Vector2();
     const seen = (p, o) => { v.copy(p).project(cam); if (v.z > 1) return false; o.set((v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight); return true; };
     const size = () => Math.min(innerWidth, innerHeight), {clamp} = THREE.MathUtils;
@@ -29,7 +29,7 @@ export function createTouch({player, cam, orbit, canvas, body, now}) {
     const middle = () => { w.copy(body.position).y += .07; if (!seen(w, mid)) mid.set(innerWidth / 2, innerHeight / 2); const r = size() * BODY; mid.set(clamp(mid.x, r, innerWidth - r), clamp(mid.y, r, innerHeight - r)); };
 
     // ---- which finger does what ----
-    const fingers = new Map(); let walker = null, passing = false, leapt = false, chosen = false, walked = 0, note = 0;      // passing: a finger is being handed over to the camera
+    const fingers = new Map(); let walker = null, passing = false, leapt = false, chosen = false, moved = false, walked = 0, note = 0;      // passing: a finger is being handed over to the camera
     const drop = p => { if (walker === p) { walker = null; player.steer(0); } };
     function down(e) {
       if (!passing) api.on = e.pointerType !== 'mouse';
@@ -90,11 +90,10 @@ export function createTouch({player, cam, orbit, canvas, body, now}) {
     const inside = o => seen(o.p, a) && a.x > 0 && a.x < innerWidth && a.y > 0 && a.y < innerHeight;
     /** How to leap, until it has been done, and how to choose, until that has */
     const tips = () => { const others = st.targets.filter(o => o !== st.target), near = others.some(inside); return [!leapt && TIPS.leap, !chosen && near && TIPS.other, !chosen && others.length && TIPS.more].filter(Boolean).join('\n'); };
-    /** Shows where to drag. Goes as soon as the squirrel moves, and stays away once it has walked for a second in all */
+    /** Shows where to drag, until the first drag that moves the squirrel, or the first leap */
     function circle() {
-      const p = walker && !walker.dead ? walker : null, on = api.on && !st.won && !st.move && !st.v && walked < 1; ring.classList.toggle('on', on); if (!on) return; middle();
+      if (walker?.aimed || st.move) moved = true; const on = api.on && !st.won && !moved; ring.classList.toggle('on', on); if (!on) return; middle();
       const r = size() * CIRCLE; ring.style.width = ring.style.height = 2 * r + 'px'; ring.style.transform = `translate(${mid.x - r}px,${mid.y - r}px)`;
-      const x = p ? p.x - p.ox : 0, y = p ? p.y - p.oy : 0, l = Math.hypot(x, y); knob.style.opacity = l < DEAD ? 0 : 1; if (l >= DEAD) knob.style.transform = `translate(-50%,-50%) rotate(${Math.atan2(y, x)}rad) translateX(${r}px)`;
     }
     const times = new Map(), showing = new Map();                  // for each hint: how often it has been shown, and for how long this time
     /** Leaves out the hints that have been shown often enough. The answer to a tap always comes, and so does what to do where the trunk is closed */
