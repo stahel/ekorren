@@ -2,12 +2,16 @@
 // (OrbitControls in main.js). A finger keeps its job until it is lifted, so one can walk while another looks around. They turn
 // up on phones and tablets, or as soon as somebody touches the screen, and go away again when a mouse or the keyboard is used.
 import * as THREE from 'three';
+import {GIVING} from './player.js';
 const CIRCLE = .34, BODY = .18;                    // the circle, and where a tap counts as on the squirrel: radius as a share of the screen's shorter side
 const DEAD = 12, REACH = 92, FAST = 62, SLOW = 50;  // pixels from where the finger landed: before the squirrel moves, before that point is dragged along, and where it starts and stops running
 const SWERVE = Math.cos(40 * Math.PI / 180);        // the squirrel keeps to its way until the finger points this much elsewhere, so that the camera can swing round meanwhile
 const NEAR = 80, STILL = 12, QUICK = 350, PINCH = 250;      // a tap: pixels from the limb that still count, how little and how briefly a finger may move; a second finger this soon makes it a pinch (ms)
 const CLOSE = .40;                                 // how near a pinch can bring the camera (metres), with the squirrel still in the picture
-const TIPS = ['Drag from the squirrel to walk, further to run\nDrag elsewhere to look around', 'Tap the squirrel to leap, or tap another branch to choose it'];
+const NOTE = 2.5;                                  // how long the answer to a tap stays (seconds)
+const TIMES = 2, READ = 1.5;                       // how many times each hint is shown, and how long it has to stay up to count as one of them (seconds)
+const TIPS = {walk: 'Drag from the squirrel to walk\nDrag further to run\nDrag anywhere else to look around', leap: 'Tap the squirrel to leap', other: 'Tap a glowing branch to choose it', more: 'Look around for more options', up: 'Drag up to climb', higher: 'Tap the squirrel to leap higher', none: 'No branch within reach from here'};
+const ONCE = [TIPS.up, GIVING], GLIMPSE = .5;       // so obvious that once is enough, and how long that has to be up (seconds)
 
 export function createTouch({player, cam, orbit, canvas, body, now}) {
   const api = {on: false, tip: '', update() {}}, st = player.st;
@@ -17,7 +21,7 @@ export function createTouch({player, cam, orbit, canvas, body, now}) {
   function start() {
     api.on = true; orbit.minDistance = CLOSE; document.body.classList.add('touch');
     const add = (id, html = '') => { const d = document.createElement('div'); d.id = id; d.innerHTML = html; d.setAttribute('aria-hidden', 'true'); document.body.append(d); return d; };
-    const ring = add('ring', '<i></i>'), knob = ring.firstChild, aim = add('aim', '<svg viewBox="0 0 24 24"><path d="M4 12h15M13 5l7 7-7 7"/></svg>');      // aim points at the chosen limb when that is out of view
+    const ring = add('ring', '<i></i>'), knob = ring.firstChild;
     const v = new THREE.Vector3(), w = new THREE.Vector3(), f = {p: new THREE.Vector3(), n: new THREE.Vector3(), t: new THREE.Vector3()}, mid = new THREE.Vector2();
     const seen = (p, o) => { v.copy(p).project(cam); if (v.z > 1) return false; o.set((v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight); return true; };
     const size = () => Math.min(innerWidth, innerHeight), {clamp} = THREE.MathUtils;
@@ -25,7 +29,7 @@ export function createTouch({player, cam, orbit, canvas, body, now}) {
     const middle = () => { w.copy(body.position).y += .07; if (!seen(w, mid)) mid.set(innerWidth / 2, innerHeight / 2); const r = size() * BODY; mid.set(clamp(mid.x, r, innerWidth - r), clamp(mid.y, r, innerHeight - r)); };
 
     // ---- which finger does what ----
-    const fingers = new Map(); let walker = null, passing = false, leapt = false, walked = 0;      // passing: a finger is being handed over to the camera
+    const fingers = new Map(); let walker = null, passing = false, leapt = false, chosen = false, walked = 0, note = 0;      // passing: a finger is being handed over to the camera
     const drop = p => { if (walker === p) { walker = null; player.steer(0); } };
     function down(e) {
       if (!passing) api.on = e.pointerType !== 'mouse';
@@ -77,29 +81,33 @@ export function createTouch({player, cam, orbit, canvas, body, now}) {
     const a = new THREE.Vector2(), b = new THREE.Vector2(), tap = new THREE.Vector2();
     const far = o => { let m = seen(o.p, a) ? a.distanceTo(tap) * .7 : 1e9; const P = o.to.P; for (let i = 3; i < P.length - 1; i++) if (seen(P[i], a) && seen(P[i + 1], b)) { b.sub(a); const t = THREE.MathUtils.clamp((tap.x - a.x) * b.x + (tap.y - a.y) * b.y, 0, b.lengthSq()) / (b.lengthSq() || 1); m = Math.min(m, a.addScaledVector(b, t).distanceTo(tap)); } return m; };
     function tapped(p) {
-      if (st.move || st.won || !st.edge.limb || !st.target) return; tap.set(p.x, p.y);
-      let best = p.onBody ? st.target : null, m = NEAR; if (!best) for (const o of st.targets) { const d = far(o); if (d < m) { m = d; best = o; } } if (!best) return;
-      if (best === st.target) { leapt = true; player.key('Space', true); player.key('Space', false); } else player.choose(best);
+      if (st.move || st.won || !st.edge.limb) return; if (!st.target) { note = NOTE; return; } tap.set(p.x, p.y);
+      let best = p.onBody ? st.target : null, m = NEAR; if (!best) for (const o of st.targets) { const d = far(o); if (d < m) { m = d; best = o; } } if (!best) { player.pulse(); return; }      // nothing there: show where one can go
+      if (best === st.target) { leapt = true; player.key('Space', true); player.key('Space', false); } else { player.choose(best); chosen = true; }
     }
 
     // ---- what is drawn on top of the game ----
-    function point() {
-      const t = api.on && !st.move && st.edge.limb && st.v === 0 && st.target; let out = false;
-      if (t) { w.copy(t.p).applyMatrix4(cam.matrixWorldInverse); const k = 1 / Math.tan(cam.fov * Math.PI / 360) / Math.max(-w.z, .15), x = w.x * k / cam.aspect, y = w.y * k; out = w.z > -.05 || Math.abs(x) > .94 || Math.abs(y) > .94;
-        if (out) { const W = innerWidth / 2 - 34, top = innerHeight * .10, bottom = innerHeight * .82, H = (bottom - top) / 2, X = x * cam.aspect, m = 1 / Math.max(Math.abs(X) * innerHeight / 2 / W, Math.abs(y) * innerHeight / 2 / H, 1e-3), px = X * innerHeight / 2 * m, py = -y * innerHeight / 2 * m;
-          aim.style.transform = `translate(${innerWidth / 2 + px}px,${top + H + py}px) translate(-50%,-50%) rotate(${Math.atan2(py, px)}rad)`; } }
-      aim.classList.toggle('on', out);
-    }
-    /** Shows where to drag, only until the squirrel has walked for a second */
+    const inside = o => seen(o.p, a) && a.x > 0 && a.x < innerWidth && a.y > 0 && a.y < innerHeight;
+    /** How to leap, until it has been done, and how to choose, until that has */
+    const tips = () => { const others = st.targets.filter(o => o !== st.target), near = others.some(inside); return [!leapt && TIPS.leap, !chosen && near && TIPS.other, !chosen && others.length && TIPS.more].filter(Boolean).join('\n'); };
+    /** Shows where to drag. Goes as soon as the squirrel moves, and stays away once it has walked for a second in all */
     function circle() {
-      const p = walker && !walker.dead ? walker : null, on = api.on && !st.won && !st.move?.fall && walked < 1; ring.classList.toggle('on', on); if (!on) return; middle();
+      const p = walker && !walker.dead ? walker : null, on = api.on && !st.won && !st.move && !st.v && walked < 1; ring.classList.toggle('on', on); if (!on) return; middle();
       const r = size() * CIRCLE; ring.style.width = ring.style.height = 2 * r + 'px'; ring.style.transform = `translate(${mid.x - r}px,${mid.y - r}px)`;
       const x = p ? p.x - p.ox : 0, y = p ? p.y - p.oy : 0, l = Math.hypot(x, y); knob.style.opacity = l < DEAD ? 0 : 1; if (l >= DEAD) knob.style.transform = `translate(-50%,-50%) rotate(${Math.atan2(y, x)}rad) translateX(${r}px)`;
     }
+    const times = new Map(), showing = new Map();                  // for each hint: how often it has been shown, and for how long this time
+    /** Leaves out the hints that have been shown often enough. The answer to a tap always comes, and so does what to do where the trunk is closed */
+    function limit(tip, dt) {
+      const warning = api.on && player.hint(true), lines = (warning || tip).split('\n').filter(l => l && (l === TIPS.none || l === warning && l !== GIVING || (times.get(l) ?? 0) < (ONCE.includes(l) ? 1 : TIMES)));
+      for (const [l, t] of showing) if (!lines.includes(l)) { showing.delete(l); if (t >= (ONCE.includes(l) ? GLIMPSE : READ)) times.set(l, (times.get(l) ?? 0) + 1); }
+      for (const l of lines) showing.set(l, (showing.get(l) ?? 0) + dt); return lines.join('\n');
+    }
     let last = performance.now();
     api.update = () => {
-      const t = performance.now(), dt = Math.min(.1, (t - last) / 1000); last = t; walk(); if (walker && st.v) walked += dt; point(); circle();
-      api.tip = !api.on || st.move || st.fin > 0 ? '' : walked < 1 ? TIPS[0] : !st.v && st.edge.up && st.dir < 0 && st.s < player.near ? 'Drag up to climb' : player.higher() ? 'Tap the squirrel to leap higher' : !leapt && st.target && !st.v ? TIPS[1] : '';
+      const t = performance.now(), dt = Math.min(.1, (t - last) / 1000); last = t; walk(); if (walker && st.v) walked += dt; note = Math.max(0, note - dt); player.offer = api.on && !st.won && st.fin <= 0; circle();
+      api.tip = !api.on || st.move || st.fin > 0 ? '' : walked < 1 ? TIPS.walk : note && !st.target ? TIPS.none : !st.v && st.edge.up && st.dir < 0 && st.s < player.near ? TIPS.up : player.higher() ? TIPS.higher : st.target && !st.v && st.edge.limb ? tips() : '';
+      api.tip = limit(api.tip, dt); if (innerHeight < 500) api.tip = api.tip.replaceAll('\n', '  ·  ');                 // a phone on its side has no room for several lines
     };
     return down;
   }

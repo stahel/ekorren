@@ -7,7 +7,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {addHair} from './hair.js';
-import {createPlayer} from './player.js';
+import {createPlayer,OTHERS} from './player.js';
 import {createSag,SAG_HEAD,sagSet,sagMove,sagging,sagDepth} from './sag.js';
 import {createReflections,REFL_VERT,REFL_SET,REFL_FRAG,REFL_LIGHT} from './reflect.js';
 import {createTinsel,TIN_VERT,TIN_SET,TIN_FRAG,TIN_LIGHT} from './tinsel.js';
@@ -51,7 +51,7 @@ const yup=p=>V(p[0],p[2],-p[1]);                       // Blender (Z up) -> thre
 const tex=(n,srgb)=>{const t=TL.load(A+'tex/'+n+'.webp',t=>quality.shrink(t));t.wrapS=t.wrapT=THREE.RepeatWrapping;t.flipY=false;t.anisotropy=aniso;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t}; const cache={}, T=(n,s)=>cache[n]??=tex(n,s);
 // glTF UVs are v-flipped relative to Blender's, so flipY=false matches
 // ---------------- shared uniforms: squirrel occluders + light volume (how open every spot is) + the light of the fairy lights (glow.js) ----------------
-const OCC=9, U={occ:{value:Array.from({length:OCC},()=>new THREE.Vector4(0,-9,0,.01))},time:{value:0},fire:{value:1},foldA:{value:new THREE.Vector3()},foldB:{value:new THREE.Vector3()},foldK:{value:1},foldW:{value:0},catOcc:{value:Array.from({length:CAT_OCC},()=>new THREE.Vector4(0,-9,0,.01))},spot:{value:new THREE.Vector4(0,-9,0,0)},wave:{value:new THREE.Vector2(9,0)},starAt:{value:new THREE.Vector4(0,-9,0,0)}};
+const OCC=9, U={occ:{value:Array.from({length:OCC},()=>new THREE.Vector4(0,-9,0,.01))},time:{value:0},fire:{value:1},foldA:{value:new THREE.Vector3()},foldB:{value:new THREE.Vector3()},foldK:{value:1},foldW:{value:0},catOcc:{value:Array.from({length:CAT_OCC},()=>new THREE.Vector4(0,-9,0,.01))},spot:{value:new THREE.Vector4(0,-9,0,0)},others:{value:Array.from({length:OTHERS},()=>new THREE.Vector4(0,-9,0,0))},othersN:{value:0},around:{value:0},wave:{value:new THREE.Vector2(9,0)},starAt:{value:new THREE.Vector4(0,-9,0,0)}};
 const sag=createSag(tree);
 const TC=V(...tree.center), VB={min:V(TC.x-1.95,0,TC.z-1.95),size:V(3.9,4.4,3.9)}, VN=[60,68,60];
 {const d=openness(tree.fronds,VB.min,VB.size,VN).map(v=>v*255), t=new THREE.Data3DTexture(new Uint8Array(d),...VN);t.format=THREE.RedFormat;t.minFilter=t.magFilter=THREE.LinearFilter;t.unpackAlignment=1;t.needsUpdate=true;U.vol={value:t};U.vmin={value:VB.min};U.vsize={value:VB.size};const [g,h]=createGlow(tree.bulbs,tree.hue,VB.min,VB.size,quality.lite?.048:.0325);U.glowVol={value:g};U.tintVol={value:h}}
@@ -69,13 +69,14 @@ const FOLD=`uniform vec3 foldA,foldB;uniform float foldK,foldW;
 float foldD(vec3 q){vec3 p=(modelMatrix*instanceMatrix*vec4(q,1.)).xyz,d=foldB-foldA;\n#ifdef SAGS\np.y+=sagY;\n#endif\nreturn length(foldA+d*clamp(dot(p-foldA,d)/dot(d,d),0.,.86+.14*foldW)-p)/(1.+.75*foldW);}
 float foldScale(vec3 a,vec3 b,float r0,float r1){if(foldK<=0.)return 1.;float d=min(min(foldD(a),foldD(b)),foldD((a+b)*.5));return mix(1.,smoothstep(r0,r1,d),foldK);}
 `;
-// the light on the spot where a leap would land: xyz = just above the limb, w = strength
-const SPOT=`uniform vec4 landAt;
-vec3 landGlow(vec3 p,vec3 n,float wrap){if(landAt.w<=.01)return vec3(0.);vec3 d=landAt.xyz-p;float q=dot(d,d);if(q>.04)return vec3(0.);float f=max(0.,1.-q/.04);return vec3(1.,.55,.20)*landAt.w*f*f/(1.+q/.0011)*max(0.,dot(n,d/sqrt(q+1e-6))*(1.-wrap)+wrap);}
+// the light on the spot where a leap would land: xyz = just above the limb, w = strength. landOther: the other spots within reach, on phones and tablets, where the light also reaches round the limb (landWrap), to be seen from below
+const SPOT=`uniform vec4 landAt;uniform vec4 landOther[${OTHERS}];uniform int landOthers;uniform float landWrap;
+float landOne(vec4 at,vec3 p,vec3 n,float wrap){if(at.w<=.01)return 0.;vec3 d=at.xyz-p;float q=dot(d,d);if(q>.04)return 0.;float f=max(0.,1.-q/.04);return at.w*f*f/(1.+q/.0011)*max(0.,dot(n,d/sqrt(q+1e-6))*(1.-wrap)+wrap);}
+vec3 landGlow(vec3 p,vec3 n,float wrap){wrap=max(wrap,landWrap);float g=landOne(landAt,p,n,wrap);for(int i=0;i<landOthers;i++)g+=landOne(landOther[i],p,n,wrap);return vec3(1.,.55,.20)*g;}
 `;
 // kind: 'baked' = lightmap only (env used for reflections); 'live' = env + key light; both get squirrel occlusion / bulb glow
 function patch(m,kind,o={}){
-  m.onBeforeCompile=s=>{Object.assign(s.uniforms,{occ:U.occ,fire:U.fire,vol:U.vol,glowVol:U.glowVol,tintVol:U.tintVol,wave:U.wave,starAt:U.starAt,vmin:U.vmin,vsize:U.vsize,foldA:U.foldA,foldB:U.foldB,foldK:U.foldK,foldW:U.foldW,catOcc:U.catOcc,landAt:U.spot},o.sag?sag.U:{},o.mirror?refl.U:{},o.mirror?mirror.U:{},o.coat?coat.U:{},o.tinsel?{time:U.time}:{});
+  m.onBeforeCompile=s=>{Object.assign(s.uniforms,{occ:U.occ,fire:U.fire,vol:U.vol,glowVol:U.glowVol,tintVol:U.tintVol,wave:U.wave,starAt:U.starAt,vmin:U.vmin,vsize:U.vsize,foldA:U.foldA,foldB:U.foldB,foldK:U.foldK,foldW:U.foldW,catOcc:U.catOcc,landAt:U.spot,landOther:U.others,landOthers:U.othersN,landWrap:U.around},o.sag?sag.U:{},o.mirror?refl.U:{},o.mirror?mirror.U:{},o.coat?coat.U:{},o.tinsel?{time:U.time}:{});
     s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWP;'+(o.frond?'attribute float aAO;varying float vAO;':'')+(o.near?NEEDLE_FRAG:'')+(o.sag?'\n#define SAGS\n'+SAG_HEAD:'')+(o.fold?FOLD:'')+(o.mirror?REFL_VERT+TREE_VERT:'')+(o.tinsel?TIN_VERT:'')+(o.coat?COAT_VERT:''))
      .replace('#include <begin_vertex>','#include <begin_vertex>'+(o.sag?sagSet:'')+(o.fold?`\n#ifdef USE_INSTANCING\ntransformed*=foldScale(${o.fold});\n#endif`:'')+(o.sag?sagMove(o.sag==='hang'):'')).replace('#include <project_vertex>',`#include <project_vertex>
       vec4 wp_=vec4(transformed,1.);
@@ -170,7 +171,7 @@ const mix=new THREE.AnimationMixer(sq), act={}; for(const c of sqG.animations)ac
 let cur; function play(n,fade=.15){if(cur===act[n])return;const a=act[n];a.reset().setEffectiveWeight(1).play();if(cur)a.crossFadeFrom(cur,fade,false);cur=a}
 const wp=V(0,0,0),wg=V(0,0,0);                         // where the player's camera wants to be, and what it looks at
 const finale=createFinale({axis:TIP,star:V(TIP.x,TIP.y+.034,TIP.z)});                     // the ending
-const player=createPlayer({finale,tree,gifts:lights.gifts,sag,scale:SC,scene:S,spot:U.spot.value,play:(n,fade,ts)=>{play(n,fade);cur.timeScale=ts}});
+const player=createPlayer({finale,tree,gifts:lights.gifts,sag,scale:SC,scene:S,spot:U.spot.value,others:U.others.value,play:(n,fade,ts)=>{play(n,fade);cur.timeScale=ts}});
 player.cam=cam;
 const cat=createCat({gltf:catG,scene:S,patch,tree,gifts:lights.gifts,lights,sag,player,squirrel:sq,U,quality});
 function control(dt){player.update(dt,sq);U.foldW.value+=((player.st.move?.fall?1:0)-U.foldW.value)*(1-Math.exp(-dt*7));wp.copy(player.camPos);wg.copy(player.look)}
@@ -198,11 +199,12 @@ const fit=()=>{
  refl.configure(quality);
  bloom.enabled=quality.glow;
  R.setPixelRatio(pr);R.setSize(innerWidth,innerHeight);comp.setPixelRatio(pr);comp.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;player.back=cam.aspect<.75?1.28:1;cam.fov=(cam.aspect<1?62:42)+8;cam.updateProjectionMatrix()}; addEventListener('resize',()=>{quality.reset();fit()});
+const GOAL='Climb to the star at the top of the tree', TOLD=5; let telling=0;      // the first hint, before those about how to steer, and for how long (seconds)
 const LESS=.2;                                          // how much of the blur is left by the squirrel after the ending; in the room there is none
 const HOLD=4;                                           // seconds of walking before a view that was dragged drifts back
 const tmp=V(0,0,0),prev=V(0,0,0), BX=[-3.8,3.8,.12,4.3,-3.45,3.45]; let time=0;
 let fc=0; R.shadowMap.autoUpdate=false; function step(dt){R.shadowMap.needsUpdate=fc++%quality.every===0;time+=dt;U.time.value=time;const fl=.82+.11*Math.sin(time*9.1)+.07*Math.sin(time*23.7+1)+.05*Math.sin(time*4.3);U.fire.value=fl;
- control(dt); const fin=player.st.fin; win.update(dt,fin,player.st.won); orb.enabled=!player.st.won; if(!orb.enabled){grab=false;free=99} U.foldK.value=lookout.on||lookout.near?lookout.near:1-player.wide;
+ control(dt); U.othersN.value=player.lit; U.around.value=player.offer?.55:0; const fin=player.st.fin; win.update(dt,fin,player.st.won); orb.enabled=!player.st.won; if(!orb.enabled){grab=false;free=99} U.foldK.value=lookout.on||lookout.near?lookout.near:1-player.wide;
  focus.blur=THREE.MathUtils.lerp(1,LESS*lookout.near,THREE.MathUtils.smoothstep(fin,WORDS-1.5,END));
  teeter.undo(); grip.undo(); feet.undo(); mix.update(dt); finale.pose(fin,sq,skinned.skeleton); grip.update(dt,player.st); teeter.update(dt,player.st); if(onFloor(player.st.move)){sq.updateMatrixWorld(true);feet.update()} sq.updateMatrixWorld(true); cat.update(dt,cam); occB.forEach(([b,r],k)=>{b.getWorldPosition(tmp);U.occ.value[k].set(tmp.x,tmp.y,tmp.z,r)});
  prev.copy(orb.target);orb.target.copy(wg);cam.position.add(prev.sub(wg).negate()); // dragging orbits the squirrel; the camera drifts back afterwards
@@ -211,7 +213,7 @@ let fc=0; R.shadowMap.autoUpdate=false; function step(dt){R.shadowMap.needsUpdat
  orb.update(); cam.position.x=THREE.MathUtils.clamp(cam.position.x,BX[0],BX[1]);cam.position.y=THREE.MathUtils.clamp(cam.position.y,BX[2],BX[3]);cam.position.z=THREE.MathUtils.clamp(cam.position.z,BX[4],BX[5]); lookout.update(dt);
  fill.position.copy(cam.position).sub(sq.position).setLength(.32).add(sq.position); fill.position.y+=.06;
  U.foldA.value.copy(cam.position); U.foldB.value.copy(sq.position).y+=.09; glass.update(dt); ghosts(); coat.update(tmp.copy(sq.position).setY(sq.position.y+.07)); fur.lod(cam,quality.fur,furHeight); needles.update(cam,quality.detail,quality.twigs); cullBulbs(cam); cullOrn(cam); slabs(cam); focus.on(sq.position,dt,cat.up||cat.job&&player.st.move?.wide?cat.group.position:null,reaching); tinsel.update(cam,quality.tinsel??quality.detail); refl.update(dt,cam);
- touch.update(); const h=player.hint(touch.on)||touch.tip; if(hint.textContent!==h)hint.textContent=h;
+ touch.update(); telling=Math.max(0,telling-dt); const h=telling&&!player.st.fin&&player.st.slip<.15?GOAL:touch.on?touch.tip:player.hint(false); if(hint.textContent!==h)hint.textContent=h;
  comp.render(dt)}
 R.info.autoReset=false; const clk=new THREE.Clock();let paused=false,frames=0,acc=0,fps=0;
 const recover=createRecovery({canvas:R.domElement,player,lost(){if(quality.lite&&!document.hidden){quality.lower();fit()}},rebuild(){setSamples=sampleSettings(R.getContext());fit();light();mirror.take();fc=0;step(1/60);clk.getDelta();frames=acc=0}});      // lost while playing: probably short of memory, so draw less from now on
@@ -225,7 +227,7 @@ await loading.ready(); await shaders.ready(f=>loading.part('shaders',f)); cam.la
  await drawInParts({renderer:R,scene:S,root:treeGrp,draw:draw(()=>{R.setRenderTarget(mirror.rt,0);R.clear();R.render(S,cam)}),progress:f=>loading.part('mirror',f)}); for(const o of culled)o.frustumCulled=true}      // the picture in the ornaments is of another kind, which the driver prepares for separately
 mirror.take(); await breathe();
 if(quality.lite)for(;;){const n=quality.every*2; step(1/60); finish(); const t=performance.now(); for(let i=0;i<n;i++)step(1/60); finish(); if(!quality.tooSlow((performance.now()-t)/n))break; fit(); await breathe()}
-for(let i=0;i<3;i++){step(1/60);finish();await new Promise(requestAnimationFrame)} info.textContent=''; loading.done(); clk.getDelta();
+for(let i=0;i<3;i++){step(1/60);finish();await new Promise(requestAnimationFrame)} info.textContent=''; loading.done(); telling=TOLD; clk.getDelta();
 const timings=new URLSearchParams(location.search).has('profile')?profile(R,refl,{scene:view,focus,glitter,bloom,output}):null;
 R.setAnimationLoop(()=>{const dt=clk.getDelta();if(paused||recover.lost)return;
  frames++;acc+=dt;if(dt>.5)frames=acc=0;                 // back from another tab

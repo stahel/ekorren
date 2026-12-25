@@ -14,7 +14,11 @@ const OUT = .42;                                   // how far out a leap past a 
 const LAPS = [[[.05, -1.95], [-.45, -.35], [1.3, .25], [3.45, -.6], [3.3, -2.4]], [[3.3, -2.4], [3.45, -.6], [1.3, .25], [-.45, -.35], [.05, -1.95]], [[.1, -2.2], [-.85, -1.9], [-.75, -.4], [.1, -1.55]], [[.1, -1.55], [-.75, -.4], [-.85, -1.9], [.1, -2.2]]];
 const GAIT = {Walk: {clip: .40, v: .92}, Run: {clip: 2.40, v: 2.9}, Climb: {clip: 1.07, v: 1.75}, Dash: {clip: 1.07, v: 3.0}};   // ground speed of the clip, and in the game, in squirrel units per second
 
-export function createPlayer({tree, gifts, sag, scale, scene, spot, play, finale}) {
+export const GIVING = 'The branch is giving way! Turn back';
+export const OTHERS = 6;                           // the most landing spots that are lit besides the chosen one
+const FAINT = .8, SWELL = 1.5, BEAT = 1.1;         // how bright those are next to the chosen one; how much brighter all of them get after a tap that hit nothing, and for how long (seconds)
+
+export function createPlayer({tree, gifts, sag, scale, scene, spot, others, play, finale}) {
   const {limbs, lanes, boughs, blocks, rmin, rmax, cam: [BACK, SIDE]} = tree.play, TC = V(...tree.center), v3 = a => V(...a);
   // ---- edges: at(s) gives position, normal and tangent; s runs outwards on a limb and upwards in a lane ----
   const L = {}, all = [];
@@ -288,10 +292,14 @@ export function createPlayer({tree, gifts, sag, scale, scene, spot, play, finale
     near: rmin + .05, back: 1,                                      // back: how much further away the camera stays, for narrow screens
     /** Does the chosen leap lead past a closed stretch of trunk? */
     higher() { const e = st.edge, t = st.target; return !!(!st.move && e.limb && !e.up && t && t.p.y > pos.y && past(e, t.to)); },
+    offer: false,                                                   // touch: light up every limb within reach, not only the chosen one
+    lit: 0,                                                         // how many of them are lit, besides the chosen one
+    /** touch: all the lit spots swell for a moment, to show where one can go */
+    pulse() { beat = 1; },
     choose(o) { st.target = o; st.picked = o.to; st.tour = null; },
     /** touch: only warnings. How to steer is told by touch.js */
     hint(touch) {
-      if (touch && !st.move) return st.fin > 0 ? '' : st.slip > .15 ? 'The branch is giving way! Turn back' : atTrunk() && !st.edge.up ? 'Branches block the trunk: walk out and leap from there' : '';
+      if (touch && !st.move) return st.fin > 0 ? '' : st.slip > .15 ? GIVING : atTrunk() && !st.edge.up ? 'Branches block the trunk: walk out and leap from there' : '';
       if (st.move || st.fin > 0) return ''; const e = st.edge; if (st.slip > .15) return 'The branch is giving way!   ↓ turn back';
       if (!e.limb) return '↑ climb up   ↓ climb down   ← → crawl sideways   Shift faster';
       const h = atTrunk() ? [e.up ? '↑ climb up' : 'Branches block the trunk: leap from further out', e.down ? '↓ climb down' : '↓ turn around'] : ['↑ walk', 'Shift run', '↓ turn around'];
@@ -374,11 +382,11 @@ export function createPlayer({tree, gifts, sag, scale, scene, spot, play, finale
   }
 
   // ---- landing marker: warm light that falls on the limb and its needles (drawn by the materials, see SPOT in main.js), gold dust that glints in it, and a trail of glitter along the leap ----
-  const TRAIL = 190, DUST = TRAIL + 17, soft = document.createElement('canvas'), sx = (soft.width = soft.height = 32, soft.getContext('2d')), sg = sx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  const TRAIL = 190, DUST = TRAIL + 17, FEW = 10, ALL = DUST + OTHERS * FEW, soft = document.createElement('canvas'), sx = (soft.width = soft.height = 32, soft.getContext('2d')), sg = sx.createRadialGradient(16, 16, 0, 16, 16, 16);
   for (const [at, a] of [[0, 1], [.22, .75], [.5, .18], [1, 0]]) sg.addColorStop(at, `rgba(255,255,255,${a})`); sx.fillStyle = sg; sx.fillRect(0, 0, 32, 32);
-  const dg = new THREE.BufferGeometry(), dp = new THREE.BufferAttribute(new Float32Array(DUST * 3), 3), dc = new THREE.BufferAttribute(new Float32Array(DUST * 3), 3); dg.setAttribute('position', dp); dg.setAttribute('color', dc);
+  const dg = new THREE.BufferGeometry(), dp = new THREE.BufferAttribute(new Float32Array(ALL * 3), 3), dc = new THREE.BufferAttribute(new Float32Array(ALL * 3), 3); dg.setAttribute('position', dp); dg.setAttribute('color', dc);
   const rand = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
-  dg.setAttribute('aSize', new THREE.BufferAttribute(Float32Array.from({length: DUST}, (_, i) => i < TRAIL ? .55 + .80 * rand(i, 7) ** 3 : 1), 1));      // mostly fine, a few larger
+  dg.setAttribute('aSize', new THREE.BufferAttribute(Float32Array.from({length: ALL}, (_, i) => i < TRAIL ? .55 + .80 * rand(i, 7) ** 3 : 1), 1));      // mostly fine, a few larger
   const dust = new THREE.Points(dg, new THREE.PointsMaterial({size: .0082, map: new THREE.CanvasTexture(soft), vertexColors: true, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending})); dust.frustumCulled = false; api.glitter.add(dust);
   dust.material.onBeforeCompile = m => { m.vertexShader = 'attribute float aSize;\n' + m.vertexShader.replace('gl_PointSize = size;', 'gl_PointSize = size * aSize;');
     Object.assign(m.uniforms, api.glitter.U); m.fragmentShader = 'uniform highp sampler2D dep;uniform mat4 inv;uniform vec3 body;\n' + m.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
@@ -386,22 +394,37 @@ float z=texelFetch(dep,ivec2(gl_FragCoord.xy),0).x;if(gl_FragCoord.z>z){vec4 q=i
   const face = V(), tail = V(), sight = V(), gap = V();
   /** 0 where a point would be drawn on top of the squirrel, 1 clear of it */
   const beside = (p, at, r) => { sight.subVectors(p, camPos).normalize(); gap.subVectors(at, camPos); return THREE.MathUtils.smoothstep(gap.addScaledVector(sight, -gap.dot(sight)).length(), r * .75, r * 1.15); };
-  let shown = 0, calm = 0, clock = 0; const goal = V(0, -9, 0), start = V();
+  let shown = 0, calm = 0, clock = 0, beat = 0; const goal = V(0, -9, 0), start = V(), lamps = Array.from({length: OTHERS}, () => ({to: null, p: V(), w: 0}));
+  /** The other limbs within reach, for touch: the same light, fainter, and without the trail. Only while the squirrel stands still */
+  function offers(dt, swell) {
+    const open = api.offer && !st.move && st.edge.limb && !st.v ? st.targets.filter(o => o !== st.target) : []; api.lit = 0;
+    for (const o of open) if (!lamps.some(l => l.to === o.to)) { const l = lamps.find(l => !l.to); if (l) { l.to = o.to; l.p.copy(o.p); l.w = goal.distanceTo(o.p) < .06 ? 1 : 0; } }      // the one that was chosen until now dims from full strength
+    lamps.forEach((l, k) => {
+      const o = l.to && open.find(o => o.to === l.to); if (o) l.p.distanceTo(o.p) > .5 ? l.p.copy(o.p) : l.p.lerp(o.p, ease(10, dt)); else if (l.to && l.to === st.target?.to) l.w = 0;
+      l.w += ((o ? FAINT : 0) - l.w) * ease(o ? 4 : 6, dt); if (!o && l.w < .02) { l.to = null; l.w = 0; }
+      if (l.w) others[api.lit++].set(l.p.x, l.p.y + .035, l.p.z, l.w * swell * (1 + .07 * Math.sin(clock * 1.7 + k)));
+      for (let j = 0; j < FEW; j++) { const i = DUST + k * FEW + j; float(i, l.p, l.w * swell * 1.3); }
+    });
+  }
+  /** One grain of the gold dust that rises from a landing spot */
+  function float(i, at, much) {
+    const life = 7 + 5 * rand(i, 1), u = (clock / life + rand(i, 2)) % 1, w = i * 2.4 + clock * (.10 + .18 * rand(i, 3)), flash = (.5 + .5 * Math.sin(clock * (.8 + 1.3 * rand(i, 4)) + i * 1.9)) ** 3;
+    const glint = much ? Math.sin(Math.PI * u) * (.12 + .45 * flash) * much * 1.9 : 0, r = .012 + .034 * Math.sqrt(rand(i, 5)) * (.7 + .5 * u);
+    dp.setXYZ(i, at.x + Math.cos(w) * r, at.y + .004 + .075 * u * (.5 + rand(i, 6)), at.z + Math.sin(w) * r); dc.setXYZ(i, glint, glint * .56, glint * .17);
+  }
   function marker(dt) {
     clock += dt; const t = st.target; shown += ((t ? 1 : 0) - shown) * ease(t ? 5 : 3.5, dt); calm += ((st.v ? .75 : 1) - calm) * ease(4, dt);            // fainter while walking
-    dust.visible = shown > .02; if (!dust.visible) { goal.set(0, -9, 0); spot.set(0, -9, 0, 0); return; }
+    beat = Math.max(0, beat - dt / BEAT); const swell = 1 + SWELL * Math.sin(Math.PI * beat) ** 2; offers(dt, swell);
+    dust.visible = shown > .02 || api.lit > 0; if (!dust.visible) { goal.set(0, -9, 0); spot.set(0, -9, 0, 0); return; }
     if (t) goal.distanceTo(t.p) > .5 ? goal.copy(t.p) : goal.lerp(t.p, ease(10, dt));
-    spot.set(goal.x, goal.y + .035, goal.z, shown * shown * calm * (1 + .07 * Math.sin(clock * 1.7) + .04 * Math.sin(clock * 4.1)));
+    spot.set(goal.x, goal.y + .035, goal.z, shown * shown * calm * swell * (1 + .07 * Math.sin(clock * 1.7) + .04 * Math.sin(clock * 4.1)));
     if (t) start.copy(pos).setY(pos.y + .06); const h = arcH(start, goal);                                    // stays put, fading, once the squirrel has leapt
     gap.set(0, 0, 1).applyQuaternion(quat); face.copy(pos).addScaledVector(gap, .055); face.y += .085; api.glitter.at = tail; tail.copy(pos).addScaledVector(gap, -.075); tail.y += .13;
-    for (let i = 0; i < DUST; i++) {
-      let glint; const w = i * 2.4 + clock * (.10 + .18 * rand(i, 3)), flash = (.5 + .5 * Math.sin(clock * (.8 + 1.3 * rand(i, 4)) + i * 1.9)) ** 3;
-      if (i < TRAIL) {                                                        // drifts along the path of the leap, gathering towards the landing spot
-        const v = (clock * .045 + rand(i, 2)) % 1, r = (.002 + .013 * rand(i, 5) ** 2.5) * (1.15 - .5 * v); arc(start, goal, v, h, c); c.x += Math.cos(w) * r; c.y += Math.sin(w * 1.3) * r; c.z += Math.sin(w) * r;
-        glint = THREE.MathUtils.smoothstep(c.distanceTo(start), .085, .17) * (1 - THREE.MathUtils.smoothstep(v, .93, 1)) * (.28 + .72 * flash) * beside(c, face, .10) * beside(c, tail, .095);
-      }
-      else { const life = 7 + 5 * rand(i, 1), u = (clock / life + rand(i, 2)) % 1; glint = Math.sin(Math.PI * u) * (.12 + .45 * flash);
-        const r = .012 + .034 * Math.sqrt(rand(i, 5)) * (.7 + .5 * u); c.set(goal.x + Math.cos(w) * r, goal.y + .004 + .075 * u * (.5 + rand(i, 6)), goal.z + Math.sin(w) * r); }
+    for (let i = TRAIL; i < DUST; i++) float(i, goal, shown * calm * swell);
+    for (let i = 0; i < TRAIL; i++) {                                           // drifts along the path of the leap, gathering towards the landing spot
+      const w = i * 2.4 + clock * (.10 + .18 * rand(i, 3)), flash = (.5 + .5 * Math.sin(clock * (.8 + 1.3 * rand(i, 4)) + i * 1.9)) ** 3;
+      const v = (clock * .045 + rand(i, 2)) % 1, r = (.002 + .013 * rand(i, 5) ** 2.5) * (1.15 - .5 * v); arc(start, goal, v, h, c); c.x += Math.cos(w) * r; c.y += Math.sin(w * 1.3) * r; c.z += Math.sin(w) * r;
+      let glint = THREE.MathUtils.smoothstep(c.distanceTo(start), .085, .17) * (1 - THREE.MathUtils.smoothstep(v, .93, 1)) * (.28 + .72 * flash) * beside(c, face, .10) * beside(c, tail, .095);
       dp.setXYZ(i, c.x, c.y, c.z); glint *= shown * calm * 1.9; dc.setXYZ(i, glint, glint * .56, glint * .17);
     }
     dp.needsUpdate = dc.needsUpdate = true;

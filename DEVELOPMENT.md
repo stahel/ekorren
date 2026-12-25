@@ -28,13 +28,13 @@ On a phone or tablet, what a finger does depends on where it lands:
 - **Anywhere else**, it turns the camera. You can do both at once, with a finger for each. Pinch to zoom.
 - **Tap the squirrel** to leap to the glowing spot. You can also tap the glowing limb to leap there, or another limb to choose it.
 
-On the trunk, the squirrel can crawl sideways as far as the branches leave room, which varies a lot from place to place. On the way up or down it curves round them.
+While the squirrel stands still, every limb within reach has a warm light where it would land. Only the chosen one also has the trail of glitter. Turn the camera to find those out of view. A tap that hits nothing makes the lights swell for a moment, to show where you can go.
 
-A gold arrow points to the chosen limb when it is out of view.
+On the trunk, the squirrel can crawl sideways as far as the branches leave room, which varies a lot from place to place. On the way up or down it curves round them.
 
 Limbs get thinner towards the tip and sag under the squirrel's weight, more the further out it goes. They dip when it lands and spring back when it leaps off. Shiny ornaments reflect the room and the tree, and those nearby also the squirrel.
 
-**The goal is the top of the tree.** Climb until you're right under the star. The squirrel touches it, a wave of light runs down the tree, and the camera backs away to show the whole room with a "God Jul!". Press Enter to play again, or ↓ to climb back down. To see just the ending, add `?top` to the address and hold ↑. In three places the branches close the trunk: walk out on the limb until the hint says **Space leap higher**, and leap. A straight run to the top takes about half a minute.
+**The goal is the top of the tree.** The first hint says so for a few seconds (`GOAL` and `TOLD` in `demo/main.js`), before those about how to steer. Climb until you're right under the star. The squirrel touches it, a wave of light runs down the tree, and the camera backs away to show the whole room with a "God Jul!". Press Enter to play again, or ↓ to climb back down. To see just the ending, add `?top` to the address and hold ↑. In three places the branches close the trunk: walk out on the limb until the hint says **Space leap higher**, and leap. A straight run to the top takes about half a minute.
 
 Once the greeting is there, you can look around from two places. Dragging always turns the view:
 
@@ -78,7 +78,7 @@ The camera stays beside the squirrel and swings round slowly when it turns. It d
 | `demo/loading.js` | The loading bar, and new tries at pictures that fail to download (`AGAIN`). `PARTS` is how much of it each stage gets |
 | `demo/warmup.js` | Gets all shaders ready at once behind the loading bar, instead of one by one, then draws everything a little at a time so that the bar keeps moving |
 | `demo/recover.js` | Brings the game back after the phone has dropped its graphics |
-| `demo/touch.js` | Moving the squirrel with a finger, and tapping, for phones and tablets. The size of the circle and how far to drag are set at the top |
+| `demo/touch.js` | Moving the squirrel with a finger, and tapping, for phones and tablets. The size of the circle, how far to drag, the hints (`TIPS`) and how many times each is shown (`TIMES`, `ONCE`) are set at the top |
 | `demo/quality.js` | How much is drawn: the detail levels for slow computers, and the lighter setting for phones and tablets |
 | `demo/finale.js` | The ending as a film: when the squirrel, the camera and the wave of light do what, and how far the squirrel turns its head |
 | `demo/lookout.js` | Looking around after the ending, in the room and round the squirrel. Where the camera stands, and how far it turns and zooms, is set at the top |
@@ -209,7 +209,7 @@ The result is stored in `demo/assets/tree.json`:
 - `play` is what `demo/player.js` moves on: the limbs, the climbing lanes between them, the way up from the floor (`ground`), the boughs that leaps must avoid, and how far limbs sag.
 - Needles, bulbs, ornaments and tinsel that hang on a walkable limb end with, or carry in `on`, that limb's number, so they move with it.
 
-Walking speeds are in `GAIT` at the top of `demo/player.js`. `UNSEEN` and `BACKWARDS` there set how strongly the suggestions avoid limbs out of view and the one the squirrel came from. Next to it, `SLIP` is how far a limb can sag before the squirrel starts to slip, `HOLD` how long it can hold on, and `G` how fast it falls. How it crawls round the trunk is set by `LEAN`, `AROUND`, `ROOMY`, `BEND` and `HOP`. How springy the limbs are is set at the top of `demo/sag.js`. How far down the sides of a limb the paws reach is `MOST` at the top of `demo/grip.js`.
+Walking speeds are in `GAIT` at the top of `demo/player.js`. `UNSEEN` and `BACKWARDS` there set how strongly the suggestions avoid limbs out of view and the one the squirrel came from. How bright the other landing spots are on phones and tablets is `FAINT`, and how they swell after a missed tap `SWELL` and `BEAT`. Next to `GAIT`, `SLIP` is how far a limb can sag before the squirrel starts to slip, `HOLD` how long it can hold on, and `G` how fast it falls. How it crawls round the trunk is set by `LEAN`, `AROUND`, `ROOMY`, `BEND` and `HOP`. How springy the limbs are is set at the top of `demo/sag.js`. How far down the sides of a limb the paws reach is `MOST` at the top of `demo/grip.js`.
 
 The cat's size, how close it may get (`GAP`), how far behind it stays in a chase (`KEEP`) and how often it appears (`CHASE`, `WAIT`) are at the top of `demo/cat.js`. The laps the squirrel runs (`LAPS`) are at the top of `demo/player.js`, and the furniture both of them run round (`ROOM`) is in `demo/floor.js`. Update `ROOM` if you move furniture that stands on the floor, and the lamp positions in `demo/catlight.js` if you move a light. How brightly the cat is lit (`LAMPS`, `STAGE`, `SOFT`) is at the top of that file.
 
