@@ -1,5 +1,7 @@
 # Ekorren
 
+**[Play it here](https://stahel.github.io/ekorren/)**
+
 A small browser game about a squirrel (*ekorren* in Swedish) in a Christmas tree. Climb and leap from limb to limb to reach the star at the top. Don't go too far out, or you'll fall. And watch out for the cat.
 
 The tree stands in a Swedish country house from about 1900, with several Swedish details to look for, such as a red advent candlestick and advent star in the window, typical Christmastime flowers and fika, a straw goat and a Mora clock.
