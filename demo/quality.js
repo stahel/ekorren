@@ -35,16 +35,20 @@ export function sampleSettings(gl) {
 }
 
 const SLUGGISH = 42, HELPS = 1.08;                            // computers step down below this many frames per second, but only stay there if it gets this much faster
-const SLOW = 25, FAST = 50, CRAWL = 18;                       // frames per second that make it step down or up. A phone in low-power mode stops at 30, which is fine
+const SLOW = 25, FAST = 50, CRAWL = 18;                       // frames per second that make it step down or up, and that make it start a level lower. A phone in low-power mode stops at 30, which is fine
 const ROOM = 40, SOON = 10, AGAIN = 60;                       // phones above ROOM frames per second have power to spare: up a level after SOON seconds. If that level was too slow before, after AGAIN seconds, and twice as long for each further time
 const SPARE = 2;                                              // phones only go above this step (detail level 3), and stay there, while they manage ROOM frames per second
-const TRY = [30, 180], DROP = 4;                               // many phones never get to FAST, and some stop at 30. So after TRY[0] seconds in a row above SLOW it tries a level up. A level that
-                                                              // was too slow once gets another try after TRY[1] seconds, and after that only with power to spare: jumping back and forth shows more than a lower level. DROP: seconds in a row below SLOW before it goes down
+const LAST = 20;                                              // the lightest level looks the worst and saves little, so a phone only goes there below this many frames per second
+const TRY = [15, 45, 120, 300], DROP = 5;                          // many phones never get to FAST, and some stop at 30. So after TRY[0] seconds above SLOW it tries a level up. A level that was too slow once gets
+                                                              // another try after TRY[1] seconds, then TRY[2], and so on: jumping back and forth shows more than a lower level. DROP: seconds in a row below SLOW before it goes down. A hitch of three seconds can touch four of them, and is let pass
+const HELD = 30;                                              // a phone that has managed a level for this many seconds can manage it: slowing down after that is a passing thing, and doesn't count against the level
+const CHECK = 5, WORSE = .85;                                  // seconds at a lighter level before a phone judges whether that made it HELPS times faster. If not, something else holds it back: it returns, and only goes down again below this share of the speed it had
+const SETBACK = 5;                                            // how many of those seconds a slow one costs, so that a single hitch does not start the count again
 
 export const quality = {
   lite: LITE, step: 0, fur: 1, detail: 1,
   shadow: LITE ? 1024 : 2048, every: LITE ? 4 : 2, mirrors: LITE ? 2 : 6, casters: LITE ? 6 : 3, aniso: LITE ? 4 : 16,      // every: frames between two shadow maps; mirrors: ornaments that show the squirrel; casters: one in this many sprays casts a shadow
-  slow: 0, fast: 0, top: 0, was: 0, settledAt: 0, cooldown: 0, retry: 0, steady: 0, failed: [], tried: -1,      // steady: seconds in a row that were fast enough; failed: how many times each level was too slow; tried: the level it last went up to
+  slow: 0, fast: 0, top: 0, was: 0, settledAt: 0, cooldown: 0, retry: 0, steady: 0, held: 0, failed: [], sunk: 0, before: 0, check: 0, gained: 0, back: false, floor: 0,      // steady: seconds that were fast enough; held: seconds at this level; failed: how many times each level was too slow; sunk: the slow samples added up; before: frames per second before it went down; check, gained: seconds left until that is judged, and the samples since; back: it did not help, so return; floor: where to go down after that
   use(i) { this.step = i; Object.assign(this, (LITE ? STEPS : DESK)[i]); },
   /** Pixels per CSS pixel for a window of this size */
   ratio(w, h, mp = this.mp) { return Math.min(devicePixelRatio, LITE ? 2 : this.most, Math.sqrt(mp * 1e6 / (w * h))); },
@@ -57,9 +61,9 @@ export const quality = {
     return h * this.ratio(w, h, reference.mp);
   },
   reset() {
-    this.slow = this.fast = this.retry = this.settledAt = this.was = this.steady = 0;
+    this.slow = this.fast = this.retry = this.settledAt = this.was = this.steady = this.held = this.sunk = this.check = this.floor = 0;
+    this.back = false;
     this.failed = [];
-    this.tried = -1;
     this.cooldown = 1;
   },
   /** One sample per second. Skip the first sample after reallocating render targets.
@@ -72,17 +76,32 @@ export const quality = {
       this.settledAt = 0;
     }
     const last = (LITE ? STEPS : DESK).length - 1;
-    this.slow = fps < (!LITE ? SLUGGISH : this.step < SPARE ? ROOM : SLOW) ? this.slow + 1 : 0;
+    const low = !LITE ? SLUGGISH : Math.min(this.floor || Infinity, this.step < SPARE ? ROOM : this.step === last - 1 ? LAST : SLOW);
+    this.slow = fps < low ? this.slow + 1 : 0;
+    this.sunk = this.slow ? this.sunk + fps : 0;
     this.fast = fps > (LITE ? ROOM : FAST) ? this.fast + 1 : 0;
-    this.steady = fps >= SLOW ? this.steady + 1 : 0;
+    this.steady = fps >= SLOW ? this.steady + 1 : Math.max(0, this.steady - SETBACK);
     if (this.retry) this.retry--;
+    this.held++;
     let next = this.step;
     if (LITE) {
-      const crawl = fps < CRAWL, failed = this.failed[this.step - 1] ?? 0;
-      if (this.slow >= (crawl ? 2 : DROP)) {
-        next = Math.min(last, this.step + (crawl && this.tried !== this.step ? 2 : 1));
-        for (let i = this.step; i < next; i++) this.failed[i] = (this.failed[i] ?? 0) + 1;
-      } else if (this.step > this.top && moving && (this.step > SPARE && this.steady >= (TRY[failed] ?? Infinity) || this.fast >= (failed ? AGAIN * 2 ** (failed - 1) : SOON))) this.tried = --next;
+      if (this.steady >= HELD) this.floor = 0;                // no longer held back
+      if (this.check) {
+        this.gained += fps;
+        if (!--this.check && this.gained / CHECK < this.before * HELPS) { this.back = true; this.floor = this.before * WORSE; this.slow = this.sunk = 0; }
+      }
+      const failed = this.failed[this.step - 1] ?? 0;
+      if (this.slow >= DROP) {
+        next = Math.min(last, this.step + 1);                 // one at a time: the next one may be enough
+        if (next > this.step) {
+          this.failed[this.step] = this.held >= HELD ? 0 : (this.failed[this.step] ?? 0) + 1;
+          this.before = this.sunk / this.slow; this.check = this.step >= SPARE ? CHECK : 0; this.gained = 0;      // from level 1 to 2 there is little to gain, but 3 is a lot faster
+          this.back = false;
+        }
+      } else if (this.back && this.step > this.top && moving) {
+        this.back = false;
+        this.failed[--next] = 0;                              // it was not the level's fault
+      } else if (this.step > this.top && moving && (this.step > SPARE && this.steady >= (TRY[failed] ?? TRY.at(-1)) || this.fast >= (failed ? AGAIN * 2 ** (failed - 1) : SOON))) --next;
     } else if (this.slow >= 2) {
       if (!this.step) this.was = fps;
       if (this.step < last) {
@@ -95,12 +114,12 @@ export const quality = {
     } else if (this.fast >= 6 && !this.retry && this.step > this.top) next--;
     if (next === this.step) return false;
     this.use(next);
-    this.fast = this.slow = this.steady = 0;
+    this.fast = this.slow = this.steady = this.held = this.sunk = 0;
     this.cooldown = 1;
     return true;
   },
-  /** Before the start: goes down a level, and returns true, if a frame takes too long (milliseconds) */
-  tooSlow(ms) { if (ms < 1000 / SLOW || this.step >= STEPS.length - 1) return false; this.use(this.step + 1); return true; },
+  /** Before the start: goes down a level, and returns true, if a frame takes far too long (milliseconds). Frames drawn one by one behind the loading bar are slower than in play, so never to the lightest level */
+  tooSlow(ms) { if (ms < 1000 / CRAWL || this.step >= STEPS.length - 2) return false; this.use(this.step + 1); return true; },
   lower() { this.reset(); this.top = Math.min(STEPS.length - 1, this.step + 1); this.use(this.top); },
   /** Phones have little memory for graphics: halve the larger textures. The canvas stays in ordinary memory, so that it survives losing the graphics */
   shrink(t) { const m = t.image; if (!LITE || Math.max(m.width, m.height) < 1024) return; const c = document.createElement('canvas'); c.width = m.width / 2; c.height = m.height / 2; const x = c.getContext('2d', {willReadFrequently: true}); x.imageSmoothingQuality = 'high'; x.drawImage(m, 0, 0, c.width, c.height); t.image = c; t.needsUpdate = true; },

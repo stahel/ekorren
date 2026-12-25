@@ -148,7 +148,7 @@ Computers start at full detail with up to 1.5 rendered pixels per CSS pixel alon
 
 ## Phones and tablets
 
-They use a lighter setting with five detail levels (1 is best, 5 lightest). The game begins at level 3, or a lighter one if a few frames behind the loading bar take too long, and then follows the frame rate. The levels are `STEPS` in `demo/quality.js`. Add `?quality=low` or `?quality=high` to the address to choose between the setting for phones and the one for computers.
+They use a lighter setting with five detail levels (1 is best, 5 lightest). The game begins at level 3, or at 4 if a few frames behind the loading bar take far too long, and then follows the frame rate. The levels are `STEPS` in `demo/quality.js`. Add `?quality=low` or `?quality=high` to the address to choose between the setting for phones and the one for computers.
 
 The text at the top left shows the present detail level. If the phone drops its graphics, the game goes on one detail level lower.
 
@@ -170,7 +170,7 @@ The main scene requests 4× multisampling until the last desktop level or the la
 
 ## Frame timing
 
-Phones and tablets go down one detail level after four seconds in a row below 25 FPS, or two after two seconds below 18. They try one level up after ten seconds in a row above 40 FPS or, up to level 3, 30 seconds in a row at 25 or more. Levels 1 and 2 are only for phones that keep up 40 FPS there: after four seconds in a row below that, they go down a level. A level that was too slow once gets a second try after three minutes, and after that only when the phone has power to spare: a minute in a row above 40 FPS, and twice as long for each further time. Jumping back and forth is more disturbing than a lower level. Turning the screen clears this memory. Steps up wait for the squirrel to move, which hides them. Levels 3 and 4 differ only in resolution, fur, tinsel and the squirrel's reflection.
+Phones and tablets go down one detail level after five seconds in a row below 25 FPS, so a hitch of up to three seconds changes nothing. The lightest level looks the worst and saves little, so they only go there below 20 FPS. They try one level up after ten seconds in a row above 40 FPS or, up to level 3, 15 seconds at 25 or more, where a slow second costs five of those seconds. Levels 1 and 2 are only for phones that keep up 40 FPS there: after five seconds in a row below that, they go down a level. A level that was too slow gets a second try after 45 seconds, then after two minutes, and after that every five. Slowing down after 30 seconds or more at a level is seen as something passing, and doesn't count against it. After going down from level 3 or 4, a phone compares the frame rate over five seconds with what it was. If it isn't at least 8% faster, something else is holding it back, such as heat or low-power mode. It then returns to the level it came from, and only goes down again if it gets 15% slower than it was. Jumping back and forth is more disturbing than a lower level. Turning the screen clears this memory. Steps up wait for the squirrel to move, which hides them. Levels 3 and 4 differ only in resolution, fur, tinsel and the squirrel's reflection.
 
 Computers regain one detail level after six consecutive seconds above 50 FPS. After a slowdown the game waits at least 15 samples before trying a higher level. A graphics context loss during play on a phone or tablet limits recovery for the rest of the session.
 
