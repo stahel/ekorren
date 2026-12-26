@@ -75,7 +75,7 @@ The camera stays beside the squirrel and swings round slowly when it turns. It d
 | `demo/mirror.js` | The tree's reflection in the ornaments: one picture taken during loading, turned to suit each ornament |
 | `demo/tinsel.js` | The tinsel garlands and their glitter |
 | `demo/needles.js` | The needles: detail by distance, and how they catch the light |
-| `demo/loading.js` | The loading bar, and new tries at pictures that fail to download (`AGAIN`). `PARTS` is how much of it each stage gets |
+| `demo/loading.js` | The loading bar, and new tries at pictures, models and data files that fail to download (`AGAIN`). `PARTS` is how much of it each stage gets |
 | `demo/warmup.js` | Gets all shaders ready at once behind the loading bar, instead of one by one, then draws everything a little at a time so that the bar keeps moving |
 | `demo/recover.js` | Brings the game back after the phone has dropped its graphics |
 | `demo/touch.js` | Moving the squirrel with a finger, and tapping, for phones and tablets. The size of the circle, how far to drag, the hints (`TIPS`) and how many times each is shown (`TIMES`, `ONCE`) are set at the top |

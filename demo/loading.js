@@ -3,7 +3,16 @@ import * as THREE from 'three';
 const MB = {'tree.glb': 4.0, 'room.glb': 1.7, 'squirrel.glb': 1.0, 'cat.glb': .8, 'env.hdr': 1.7, 'tree.json': 1.0}, FILES = .45;      // sizes, about right is enough; the share of the bar for the files
 const PARTS = {pictures: [FILES, .58], shaders: [.58, .75], draws: [.75, .93], mirror: [.93, .99]};      // where on the bar the rest begins and ends, by how long each takes on a first visit
 
-const AGAIN = [.5, 1.5, 4];                         // seconds to wait before each new try at a picture that didn't arrive
+const AGAIN = [.5, 1.5, 4];                         // seconds to wait before each new try at a file that didn't arrive
+
+/** Runs get, which returns a promise, and tries again when the connection fails or the server is in trouble. Not when the server says no, as for a missing file: that won't change */
+async function patiently(get) {
+  for (let n = 0; ; n++) try { return await get(); } catch (e) {
+    const status = e?.response?.status;
+    if (n >= AGAIN.length || status >= 400 && status < 500 && status !== 408 && status !== 429) throw e;
+    await new Promise(r => setTimeout(r, AGAIN[n] * 1000));
+  }
+}
 
 /** Loads pictures like THREE.TextureLoader, but tries again when the connection fails. The loading bar waits for that too */
 export class PatientTextureLoader extends THREE.TextureLoader {
@@ -26,8 +35,13 @@ export function createLoading() {
   M.itemStart = u => { open++; itemStart(u); };
   M.itemEnd = u => { open--; ended++; itemEnd(u); if (!files) part('pictures', (ended - before) / (ended - before + open)); if (!open) idle?.(); };
   return {
-    /** Loads name with a three.js loader, and reports how it goes */
-    load(loader, url) { const n = url.split('/').pop(); return loader.loadAsync(url, e => this.file(n, e.loaded / 1e6)).then(r => { this.file(n, MB[n]); return r; }); },
+    /** Loads url with a three.js loader, trying again if it doesn't arrive, and reports how it goes */
+    load(loader, url) { const n = url.split('/').pop(); return patiently(() => loader.loadAsync(url, e => this.file(n, e.loaded / 1e6))).then(r => { this.file(n, MB[n]); return r; }); },
+    /** The same for a JSON file */
+    json(url) {
+      const n = url.split('/').pop();
+      return patiently(async () => { const r = await fetch(url); if (!r.ok) throw Object.assign(Error(n + ' ' + r.status), {response: r}); return r.json(); }).then(j => { this.file(n, 99); return j; });
+    },
     file(n, mb) { if (!MB[n]) { window.loadedAt = Date.now(); return; } got[n] = Math.min(mb, MB[n]); show(FILES * Object.values(got).reduce((a, b) => a + b, 0) / all); },
     filesDone() { files = false; before = ended; show(FILES); },
     /** Once every picture has arrived */

@@ -37,7 +37,7 @@ import {warmUp,drawInParts} from './warmup.js';
 async function main(){
 
 const V=(x,y,z)=>new THREE.Vector3(x,y,z), A='assets/', info=document.getElementById('info');
-const loading=createLoading(), json=f=>fetch(A+f).then(r=>{if(!r.ok)throw Error(f+' '+r.status);return r.json()}).then(j=>{loading.file(f,99);return j});
+const loading=createLoading(), json=f=>loading.json(A+f);
 const R=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'}); R.toneMapping=THREE.ACESFilmicToneMapping; R.toneMappingExposure=1.45;
 R.shadowMap.enabled=true; R.shadowMap.type=THREE.PCFSoftShadowMap; document.body.prepend(R.domElement);
 const S=new THREE.Scene(), cam=new THREE.PerspectiveCamera(42,1,.03,40), orb=new OrbitControls(cam,R.domElement); orb.enableDamping=true; orb.maxDistance=7; orb.minDistance=.18;
@@ -238,4 +238,4 @@ R.setAnimationLoop(()=>{const dt=clk.getDelta();if(paused||recover.lost)return;
  R.info.reset();timings?.begin(dt);step(Math.min(dt,.05));timings?.end()});
 window.dbg={timings,ghosts,coat,cullBulbs,finale,grip,teeter,feet,onFloor,win,lookout,recover,player,cat,tinsel,refl,mirror,sag,fur,THREE,S,sq,mix,act,cam,orb,R,comp,bloom,key,tree,step,needles,focus,glass,quality,touch,U,skinned,room,lights,pause:v=>paused=v,get fps(){return fps}};
 }
-main();
+export const started=main();      // index.html waits for this, to say what went wrong if it fails

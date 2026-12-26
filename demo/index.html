@@ -12,18 +12,32 @@ html,body,canvas{touch-action:none;overscroll-behavior:none;-webkit-user-select:
 #tip{margin:14px 0 0;font-size:15px;text-shadow:0 1px 4px #000,0 0 2px #000}#ending.looking{left:0;width:100%;top:auto;bottom:calc(18px + env(safe-area-inset-bottom));transform:none}#ending.looking #greeting{position:absolute;left:0;right:0;bottom:100%;opacity:0}#ending.looking #tip{display:none}#ending.looking .row{margin:0 12px;gap:8px 10px}#ending.looking button{font-size:15px;padding:9px 17px}
 @media(prefers-reduced-motion:reduce){#greeting,#ending.on #greeting{transform:none}}</style>
 <div id="info" role="status"></div><div id="load"><p>Loading the Christmas tree…</p><div class="track" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="bar"></div></div><p id="percent">0 %</p></div><div id="hint"></div><div id="ending" inert><div id="greeting" lang="sv" role="status" aria-live="polite"></div><div class="row"><button type="button">Play again</button><button type="button">Climb down</button><button type="button">See the squirrel</button></div><p id="tip">Drag to look around</p></div>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 <script>
 // plain, old-fashioned script, so that it also runs where the game can't: says what is wrong, and helps browsers without import maps
 (function(){var box=document.getElementById('info'),bad=false,S=window.HTMLScriptElement,maps=S&&S.supports&&S.supports('importmap');
 function say(t){if(window.dbg)return;bad=true;var l=document.getElementById('load');if(l)l.style.display='none';box.style.whiteSpace='pre-wrap';box.style.maxWidth='90vw';box.textContent=t+'\n\n'+navigator.userAgent}
 function why(e){return e&&(e.message||String(e))||'unknown error'}
 if(!Array.prototype.at)Object.defineProperty(Array.prototype,'at',{configurable:true,writable:true,value:function(i){i=Math.trunc(i)||0;return this[i<0?i+this.length:i]}});
-window.addEventListener('error',function(e){var t=e.target;if(t&&t!==window&&t.tagName){if(t.tagName==='SCRIPT'&&maps)say('Part of the game could not be loaded. Check the connection, or whether a content blocker is in the way, and reload.');return}
-if(maps)say('The game could not start: '+why(e)+(e.filename?'\n'+e.filename.split('/').pop()+':'+e.lineno:''))},true);
-window.addEventListener('unhandledrejection',function(e){say('The game could not start: '+why(e.reason))});
+// Startup has failed only if main.js can't be imported or its main() fails (started). Unrelated window errors
+// and rejected promises stay in the browser console and leave the timer running.
+function failed(e){console.error('Game startup failed',e);if(!bad)say('The game could not start. Check the connection, or whether a content blocker is in the way, and reload.\n\nTechnical details: '+why(e))}
+if(maps)window.gameStartupFailed=failed;
 var gl;try{gl=document.createElement('canvas').getContext('webgl2')}catch(e){}if(!gl)say('This browser cannot show the game: it has no WebGL 2.');
-if(!maps){window.esmsInitOptions={onerror:function(e){say('The game could not start: '+why(e))}};var h=document.createElement('script');h.src='vendor/es-module-shims/es-module-shims.js';h.onerror=function(){say('This browser is too old for the game, and the helper for older browsers could not be loaded.')};document.head.appendChild(h)}
+if(!maps){
+ window.esmsInitOptions={shimMode:true};
+ var h=document.createElement('script');h.src='vendor/es-module-shims/es-module-shims.js';
+ h.onload=function(){
+  try{
+   window.importShim.addImportMap(JSON.parse(document.querySelector('script[type="importmap"]').textContent));
+   window.importShim('./main.js').then(function(m){return m.started}).catch(failed);
+  }catch(e){failed(e)}
+ };
+ h.onerror=function(){say('This browser is too old for the game, and the helper for older browsers could not be loaded.')};
+ document.head.appendChild(h)
+}
 window.loadedAt=Date.now();var iv=setInterval(function(){if(window.dbg||bad)return clearInterval(iv);if(Date.now()-window.loadedAt>45000)say('Loading has stopped. Check the connection and reload.')},3000)})();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
-<script type="module" src="main.js"></script></html>
+<script type="module">
+if(window.gameStartupFailed) import('./main.js').then(function(m){return m.started}).catch(window.gameStartupFailed);
+</script></html>
